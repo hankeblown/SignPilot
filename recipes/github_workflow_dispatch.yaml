@@ -1,0 +1,48 @@
+# 远程唤醒云端 GitHub Actions（本地当遥控器，云端 24 小时帮你跑）
+id: github_workflow_dispatch
+name: 远程触发 GitHub Actions
+version: "1.0"
+description: 调用 GitHub API 触发指定仓库的 workflow_dispatch（例如唤醒云端的 SignPilot 每日签到）
+category: 工具
+icon: G
+color: "#24292f"
+enabled: false
+
+vault_schema:
+  - key: github.token
+    label: GitHub Personal Access Token（repo/workflow 权限）
+    secret: true
+    required: true
+
+config_schema:
+  - key: owner
+    label: GitHub 用户名/组织
+    type: text
+    default: your-name
+  - key: repo
+    label: 仓库名
+    type: text
+    default: SignPilot
+  - key: workflow
+    label: Workflow 文件名
+    type: text
+    default: daily.yml
+  - key: ref
+    label: 分支
+    type: text
+    default: main
+
+request:
+  method: POST
+  url: https://api.github.com/repos/{{config.owner}}/{{config.repo}}/actions/workflows/{{config.workflow}}/dispatches
+  headers:
+    Authorization: Bearer {{vault.github.token}}
+    Accept: application/vnd.github+json
+    User-Agent: SignPilot
+  json:
+    ref: "{{config.ref}}"
+
+# GitHub workflow_dispatch 成功返回 204 无正文
+expect_json:
+  http_in: [204]
+status_ok: [204]

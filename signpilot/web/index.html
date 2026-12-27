@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SignPilot · 积分领航</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%232563eb'/><text x='50' y='70' font-size='62' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'>S</text></svg>" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">S</div>
+      <div>
+        <div class="brand-title">SignPilot <span class="ver-tag" id="verTag">v1.0.0</span></div>
+        <div class="brand-sub">多平台签到与积分自动驾驶 · 本地加密 · 云端无人值守</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span id="runStateText" style="font-size:12px;color:var(--muted);margin-right:6px;"></span>
+      <button class="btn" id="btnTheme" title="切换深浅色">◐ 主题</button>
+      <button class="btn" id="btnHistory">历史记录</button>
+      <button class="btn" id="btnExit" title="关闭窗口并结束后台服务">退出</button>
+    </div>
+  </header>
+
+  <nav class="tabbar">
+    <button class="tab active" data-tab="tasks">平台任务 <span class="tab-badge" id="taskCount">0</span></button>
+    <button class="tab" data-tab="studio">cURL 导入工坊</button>
+    <button class="tab" data-tab="cloud">推送与云端</button>
+    <button class="tab" data-tab="logs">实时日志</button>
+  </nav>
+
+  <main class="main">
+    <!-- 平台任务 -->
+    <section class="panel active" id="panel-tasks">
+      <div class="hero">
+        <div class="stats-row">
+          <div class="stat-item">
+            <div class="stat-label">今日收益（去重）</div>
+            <div class="stat-value blue" id="stToday">+0</div>
+            <div class="stat-foot" id="stTodayCnt">已达成 0 个平台</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-label">连续打卡</div>
+            <div class="stat-value" id="stStreak">0 天</div>
+            <div class="stat-foot">累计活跃 <span id="stActiveDays">0</span> 天</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-label">累计积分（去重）</div>
+            <div class="stat-value green" id="stTotal">0</div>
+            <div class="stat-foot">执行成功率 <span id="stRate">100</span>%</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-label">节省时间账本</div>
+            <div class="stat-value" id="stSaved">0m</div>
+            <div class="stat-foot">自动化替你完成的手动操作</div>
+          </div>
+          <div class="hm-wrap">
+            <div class="hm-head"><span>近 14 周打卡热力</span><span class="hm-legend">少 <i class="hm-cell"></i><i class="hm-cell lv1"></i><i class="hm-cell lv2"></i><i class="hm-cell lv3"></i> 多</span></div>
+            <div class="heatmap" id="heatmap"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="countdown-banner" id="cdBanner">
+        <span id="cdText">领取完成，3 秒后自动退出…</span>
+        <button class="btn btn-sm" id="cdCancel">取消退出，保留窗口</button>
+      </div>
+
+      <div class="toolbar">
+        <div class="toolbar-left">
+          <span>积分与扩展平台</span>
+          <span style="font-weight:400;color:var(--muted);font-size:11.5px;">WorkBuddy / Trae / Qoder 本机免配置，其余粘贴 cURL 即刻扩展</span>
+        </div>
+        <input class="search" id="searchInput" placeholder="搜索平台名称或关键词…" />
+      </div>
+      <div class="list" id="recipeList"></div>
+    </section>
+
+    <!-- cURL 导入工坊 -->
+    <section class="panel" id="panel-studio">
+      <div class="grid-2">
+        <div class="card-box">
+          <h3>粘贴 cURL，一键变成可分享的安全配方</h3>
+          <div class="desc">在目标平台网页按 F12 → Network → 右键签到请求 → Copy as cURL。系统会自动把 Cookie / Token 抽进本地加密保险箱，生成的 YAML 不含任何明文密钥，可直接提交 GitHub。</div>
+          <div class="field">
+            <label>cURL 命令</label>
+            <textarea id="curlInput" class="mono" rows="9" placeholder="curl 'https://example.com/api/sign' -H 'Cookie: session=...' --data-raw '{&quot;type&quot;:1}'"></textarea>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div class="field"><label>显示名称</label><input id="impName" placeholder="例如：稀土掘金 / 吾爱破解" /></div>
+            <div class="field"><label>配方 ID（英文/数字）</label><input id="impId" placeholder="留空按域名自动生成" /></div>
+            <div class="field"><label>任务分类</label>
+              <select id="impCategory"><option value="积分">积分（计入收益统计）</option><option value="工具">工具（只记成功，不计积分）</option></select>
+            </div>
+            <div class="field"><label>单次积分（可选）</label><input id="impPoints" type="number" placeholder="如 10（未知可留空）" /></div>
+          </div>
+          <div class="field"><label>“已签到”判定关键词</label><input id="impHint" value="已签到" placeholder="服务端返回包含此文字时视为幂等已领" /></div>
+          <div style="display:flex;gap:8px;margin-top:4px;">
+            <button class="btn btn-primary" id="btnPreviewImport">解析并生成安全配方</button>
+            <button class="btn" id="btnSampleCurl">填入示例看看</button>
+          </div>
+          <div style="margin-top:18px;border-top:1px dashed var(--border);padding-top:14px;">
+            <div style="font-weight:600;font-size:12.5px;margin-bottom:6px;">可选：AI 自然语言生成（OpenAI 兼容）</div>
+            <div class="desc" style="margin-bottom:8px;">在 推送与云端 → 高级 里配置 AI Base URL / Model 后可用；未配置时走本地规则解析。</div>
+            <div style="display:flex;gap:8px;">
+              <input id="aiPrompt" class="search" style="flex:1;width:auto;" placeholder="补充描述：成功返回 code=0，积分在 data.score…" />
+              <button class="btn" id="btnAiBuild">AI 生成</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card-box">
+          <h3>安全预览（零明文密钥）</h3>
+          <div class="desc" id="previewSummary">粘贴左侧 cURL 后点击解析，这里会展示生成的 YAML 以及将被抽离的密钥项。</div>
+          <div id="secretPills" class="secret-pills"></div>
+          <pre class="codebox mono" id="yamlPreview"># 等待生成预览…</pre>
+          <div style="margin-top:14px;display:flex;gap:8px;align-items:center;justify-content:space-between;">
+            <span style="font-size:11.5px;color:var(--muted);" id="leakWarn"></span>
+            <div style="display:flex;gap:8px;">
+              <button class="btn" id="btnCopyYaml" disabled>复制 YAML</button>
+              <button class="btn btn-primary" id="btnSaveImport" disabled>存入保险箱并添加平台</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 推送与云端 -->
+    <section class="panel" id="panel-cloud">
+      <div class="grid-2">
+        <div class="card-box">
+          <h3>消息推送 & 本地定时</h3>
+          <div class="desc">电脑关机时由 GitHub Actions 在云端执行；推送 Webhook 保存在加密保险箱，不会写进配置文件。</div>
+          <div class="field">
+            <label>推送渠道</label>
+            <select id="notifyType">
+              <option value="custom">自定义 Webhook（通用 JSON POST）</option>
+              <option value="desktop">仅 Windows 桌面通知</option>
+              <option value="bark">Bark（iOS 推送，填 Bark 地址如 https://api.day.app/xxxx）</option>
+              <option value="serverchan">Server酱 Turbo（SendKey 或完整 URL）</option>
+              <option value="wecom">企业微信机器人 Webhook</option>
+              <option value="feishu">飞书自定义机器人 Webhook</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Webhook / Key / Bark 地址（存加密保险箱）</label>
+            <input id="notifyWebhook" type="password" placeholder="未配置或留空保持不变" />
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;">
+            <label class="switch"><input type="checkbox" id="notifyOnRun" /><span class="slider"></span></label>
+            <span style="font-size:12.5px;">每次领取结束后自动推送汇总结果</span>
+          </div>
+          <div style="display:flex;gap:8px;margin-bottom:18px;">
+            <button class="btn btn-primary" id="btnSaveNotify">保存推送设置</button>
+            <button class="btn" id="btnTestNotify">发送测试推送</button>
+          </div>
+          <div style="border-top:1px solid var(--border);padding-top:14px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+              <span style="font-weight:600;">本地每日定时领取（窗口常驻时生效）</span>
+              <label class="switch"><input type="checkbox" id="schedEnabled" /><span class="slider"></span></label>
+            </div>
+            <div class="field" style="width:160px;"><label>执行时间</label><input type="time" id="schedTime" value="09:05" /></div>
+            <button class="btn btn-sm" id="btnSaveSched">保存定时</button>
+          </div>
+        </div>
+
+        <div class="card-box">
+          <h3>GitHub Actions 云端无人值守</h3>
+          <div class="desc">把仓库 Fork 到你自己的 GitHub 账号，电脑关机也能每天自动领积分。配方是公开的，Cookie/Token 放在 GitHub Secrets 里绝对安全。</div>
+          <div class="steps">
+            <div class="step">Fork 本仓库，把你要用的 YAML 配方放进 <b>my_recipes/</b> 目录（YAML 内只引用 <code>{{vault.xxx}}</code>，不含明文）。</div>
+            <div class="step">打开仓库 Settings → Secrets and variables → Actions，添加密钥：<br/>
+              直接按点号转下划线命名即可：Vault key <code>demo.cookie</code> 对应 Secret 名 <code>DEMO_COOKIE</code> 或 <code>SIGNPILOT_SECRET_DEMO_COOKIE</code>（流水线已配置 <code>SECRETS_JSON</code> 自动注入，无需手工逐个映射）；<br/>
+              如需推送通知，再加一个 Secret 名 <code>NOTIFY_WEBHOOK</code>。
+            </div>
+            <div class="step">到仓库 Actions 页启用 <b>SignPilot Daily Cloud</b> 工作流（默认每天北京时间 08:10 运行，也可手动点 Run workflow 立即测试）。</div>
+          </div>
+          <div class="field" style="margin-top:12px;">
+            <label>快速换算 Secret 环境变量名（输入 Vault key）</label>
+            <div style="display:flex;gap:6px;">
+              <input id="secretKeyInput" class="mono" placeholder="例如 juejin.cookie" />
+              <button class="btn" id="btnConvSecret">换算</button>
+            </div>
+          </div>
+          <pre class="codebox mono" id="secretConvOut" style="max-height:90px;">SIGNPILOT_SECRET_...</pre>
+
+          <div style="margin-top:16px;border-top:1px solid var(--border);padding-top:14px;">
+            <div style="font-weight:600;font-size:12.5px;margin-bottom:8px;">AI 接口配置（可选，密钥存入加密保险箱 key: ai.key）</div>
+            <div style="display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:8px;">
+              <input id="aiBaseUrl" placeholder="https://api.openai.com/v1" style="border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:7px;padding:7px;" />
+              <input id="aiModel" placeholder="模型名，如 gpt-4o-mini" style="border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:7px;padding:7px;" />
+              <button class="btn" id="btnSaveAiCfg">保存 AI 配置</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 实时日志 -->
+    <section class="panel" id="panel-logs">
+      <div class="card-box" style="padding:12px;">
+        <div style="display:flex;justify-content:space-between;margin-bottom:8px;">
+          <span style="font-weight:600;color:var(--text-2);">实时运行日志（敏感值已自动脱敏）</span>
+          <div>
+            <button class="btn btn-sm" id="btnExportBundle">导出公开配方包</button>
+            <button class="btn btn-sm" id="btnClearLogs">清空显示</button>
+          </div>
+        </div>
+        <div class="log-box" id="logBox"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="dock">
+    <div class="dock-left">
+      <label class="check-wrap"><input type="checkbox" id="checkAll" checked /> 全选启用平台</label>
+      <span class="dock-summary" id="dockSummary">共 0 个平台</span>
+    </div>
+    <div class="dock-right">
+      <button class="btn" id="btnQuery" style="height:38px;padding:0 16px;">仅查询状态</button>
+      <button class="btn btn-dark" id="btnClaimAll">⚡ 一键领取</button>
+    </div>
+  </footer>
+
+  <!-- 配方配置弹窗 -->
+  <div class="overlay" id="cfgModal">
+    <div class="modal">
+      <div class="modal-head"><span id="cfgTitle">平台设置</span><button class="btn btn-sm btn-ghost" data-close="cfgModal">✕</button></div>
+      <div class="modal-body" id="cfgBody"></div>
+      <div class="modal-foot">
+        <button class="btn btn-danger btn-sm" id="cfgDeleteBtn" style="margin-right:auto;display:none;">删除自定义配方</button>
+        <button class="btn" data-close="cfgModal">关闭</button>
+        <button class="btn btn-primary" id="cfgSaveBtn">保存配置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 历史记录弹窗 -->
+  <div class="overlay" id="histModal">
+    <div class="modal" style="width:760px;">
+      <div class="modal-head"><span>最近运行历史（SQLite 账本）</span><button class="btn btn-sm btn-ghost" data-close="histModal">✕</button></div>
+      <div class="modal-body" id="histBody" style="max-height:62vh;overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <div class="toast-wrap" id="toastWrap"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

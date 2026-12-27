@@ -1,0 +1,4 @@
+# SignPilot 核心运行时零第三方依赖（纯 Python 标准库，开箱即用）
+# 可选增强：
+# PyYAML>=6.0      # 更复杂的 YAML 语法（未安装时使用内置兼容解析器）
+# pyinstaller>=6.0 # 仅打包 exe 时需要

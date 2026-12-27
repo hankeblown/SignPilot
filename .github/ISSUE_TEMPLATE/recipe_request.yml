@@ -1,0 +1,13 @@
+name: 新平台配方请求 / 分享
+description: 请求支持新平台，或分享你编写好的安全 YAML 配方
+labels: [recipe]
+body:
+  - type: input
+    id: platform
+    label: 平台名称与官网
+  - type: textarea
+    id: yaml
+    label: 安全 YAML 配方（可选，严禁包含真实 Cookie/Token）
+  - type: textarea
+    id: api
+    label: 接口说明（成功返回示例、积分字段、刷新时间）

@@ -1,0 +1,15 @@
+# 本地命令 / Python 脚本签到模板（适合封装已有的签到脚本）
+id: local_command_demo
+name: 本地脚本签到示例
+version: "1.0"
+description: 通过命令行调用本地脚本（退出码 0 视为成功），默认关闭
+category: 工具
+icon: C
+color: "#10b981"
+enabled: false
+kind: command
+
+command: python -c "print('hello from SignPilot')"
+
+# Windows 下不会弹出黑色控制台窗口
+timeout: 120

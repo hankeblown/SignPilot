@@ -1,0 +1,16 @@
+name: Bug 反馈
+description: 报告运行、桌面窗口、配方执行或云端工作流问题
+labels: [bug]
+body:
+  - type: dropdown
+    id: env
+    label: 运行环境
+    options: [Windows 桌面 exe, 源码 python app.py, GitHub Actions 云端, CLI / Linux]
+  - type: textarea
+    id: what
+    label: 发生了什么？
+    placeholder: 请描述现象与预期结果（注意打码 Cookie/Token）
+  - type: textarea
+    id: logs
+    label: 脱敏后的日志
+    placeholder: 粘贴「实时日志」或 Actions 日志（切勿粘贴明文 Cookie）

@@ -1,0 +1,29 @@
+# 敏感数据与运行时产物 —— 绝不提交到 Git！
+data/
+*.db
+*.sqlite*
+vault.bin
+config.json
+app.log
+
+# 本地私密自定义配方（云端公开配方请放 my_recipes/）
+custom_recipes/*
+!custom_recipes/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+*.spec
+.pytest_cache/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+docs/assets/*.tmp.png

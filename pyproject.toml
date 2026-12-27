@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "signpilot"
+version = "1.0.0"
+description = "AI-era multi-platform check-in & points autopilot: local DPAPI vault, cURL-to-YAML importer, GitHub Actions cloud runner, zero runtime dependencies."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+keywords = ["checkin", "signin", "points", "automation", "github-actions", "curl", "workbuddy", "trae", "qoder"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+]
+
+[project.optional-dependencies]
+yaml = ["PyYAML>=6.0"]
+build = ["pyinstaller>=6.0"]
+
+[tool.setuptools]
+packages = ["signpilot"]
