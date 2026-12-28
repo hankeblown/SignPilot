@@ -13,7 +13,7 @@ from ..core.models import OK_STATUSES
 from ..infra import edge_win
 from ..infra.notify import send_desktop_popup
 from .http_api import ApiServer
-from .scheduler import DailyScheduler
+from .scheduler import DailyScheduler, RefreshReminders
 from .tray import TrayIcon
 
 MUTEX_NAME = "SignPilot_SingleInstance_v2"
@@ -203,7 +203,7 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
     def run_claim(reason: str = "手动触发", human: bool = False):
         runtime.runner.log(f"开始领取：{reason}")
         # 无论手动还是定时，都不存在程序化签发：未获授权时由 ApprovalService 弹出原生确认码弹窗
-        res = runtime.runner.run(ids=runtime.daily_targets(), action="claim", channel="desktop")
+        res = runtime.runner.run(pending_only=True, action="claim", channel="desktop")
         if isinstance(res, dict) and res.get("needs_confirmation"):
             names = "、".join(s["name"] for s in res["needs_confirmation"])
             if state["tray"]:
@@ -302,6 +302,7 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
     scheduler = DailyScheduler(
         runtime.settings.load, scheduled_callback,
         state_file=os.path.join(runtime.home, "schedule_fired.json"),
+        reminders=RefreshReminders(runtime, desktop_notify),
     )
     state["scheduler"] = scheduler
     scheduler.start()

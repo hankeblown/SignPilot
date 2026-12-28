@@ -143,7 +143,7 @@
     renderDev(d);
   }
 
-  const FILTERS = { active: "已启用", todo: "待处理", done: "已完成", off: "已停用" };
+  const FILTERS = { active: "已启用", todo: "待处理", held: "待跟进", done: "已完成", off: "已停用" };
   const DAILY_LABEL = { ...ST, UNKNOWN: "待查询", DISABLED: "已停用", MISSING: "待配置", UNVERIFIED: "未核验" };
 
   function canClaim(s) {
@@ -162,7 +162,9 @@
     $("btnClaimAll").disabled = blocked || !count;
     $("btnClaimAll").hidden = !!state.data && !count;
     $("btnClaimAll").title = "领取当前列表中 " + count + " 个平台的待办";
-    $("btnCheck").classList.toggle("btn-primary", !count);
+    const queryFirst = !count || state.visible.filter(canClaim).every((s) => s.daily.stage === "unchecked");
+    $("btnCheck").classList.toggle("btn-primary", queryFirst);
+    $("btnClaimAll").classList.toggle("btn-primary", !queryFirst);
     $("btnCheck").classList.toggle("checking", !!state.checking);
     $("btnCheck").hidden = !!state.data && !state.visible.some((s) => s.daily.can_check);
     $("btnCheck").disabled = blocked || $("btnCheck").hidden;
@@ -174,14 +176,14 @@
   function serviceHint(s) {
     const d = s.daily;
     if (!s.enabled) return s.disabled_reason || "重新启用后可参与领取";
-    if (d.status === "MISSING") return "请先补充平台登录信息";
+    if (d.status === "MISSING") return "请先填入平台密钥";
     if (d.check_error === "AUTH_EXPIRED" || d.error_code === "AUTH_EXPIRED") {
       return s.runtime === "python" ? "请在客户端重新登录后刷新" : "请更新登录信息后刷新";
     }
     if (d.check_error || d.status === "FAILED") return ERROR_TEXT[d.check_error || d.error_code] || "请查看最近记录或稍后再查询";
-    if (d.status === "UNVERIFIED") return "暂未核验，请查询平台状态";
-    if (d.status === "UNAVAILABLE") return "当前无可领奖励，请确认活动时间与资格";
-    if (d.completed) return d.received ? "今日已核验到账 +" + d.received : "已确认完成，未记录新增金额";
+    if (d.status === "UNVERIFIED") return d.can_check ? "暂未核验，请先查询状态" : "请在平台核对到账情况";
+    if (d.status === "UNAVAILABLE") return d.next_refresh ? "当前暂无奖励，请在参考刷新时间后重新查询" : "当前暂无奖励，请确认活动时间与资格";
+    if (d.completed) return d.received ? "今日已核验到账 +" + d.received : "平台已确认完成，未记录新增金额";
     if (d.status === "READY") return "平台确认可以领取";
     return d.can_check ? "点击查询获取今天的状态" : "此配方未提供状态查询";
   }
@@ -224,14 +226,15 @@
       '" data-id="' + id + '" aria-label="' + label + ' ' + name + '">' + label + '</button>';
     const hasError = d.check_error || ["FAILED", "MISSING", "UNVERIFIED"].includes(d.status);
     const tone = hasError ? "issue" : (d.completed || d.status === "READY" ? "success" : "");
-    const status = hasError || d.status === "DISABLED" ? serviceHint(s) : (DAILY_LABEL[d.status] || d.status);
+    const status = hasError || d.status === "DISABLED" ? serviceHint(s)
+      : d.stage === "waiting" && d.next_refresh ? "等待刷新" : (DAILY_LABEL[d.status] || d.status);
     const hints = [status];
     if (d.completed && d.received) hints.push("到账 +" + d.received);
-    if (s.enabled && !d.completed && s.risk !== "low") hints.push(s.risk === "high" ? "高风险，每次确认" : "每次需确认");
+    if (d.can_batch && s.risk !== "low") hints.push(s.risk === "high" ? "高风险，每次确认" : "每次需确认");
     if (s.days_left != null && s.days_left <= 14) hints.push(s.days_left <= 0 ? "已到期" : s.days_left + " 天后到期");
     const last = s.last_run_at ? s.last_run_at.slice(5, 16) + " · " + (ST[s.last_status] || s.last_status) : "暂无记录";
     const actions = [], tools = [];
-    if (d.can_check) actions.push(button("status", "查询", "btn-ghost"));
+    if (d.can_check) actions.push(button("status", hasError ? "重新查询" : "查询", "btn-ghost"));
     if (s.enabled && !isBuiltin && (s.secrets || []).length) {
       const missing = d.status === "MISSING";
       const keyButton = button("vault", missing ? "填入密钥" : "更新密钥");
@@ -239,7 +242,7 @@
       else tools.push(keyButton);
     }
     if (canClaim(s)) actions.push(button("claim", d.status === "FAILED" ? "重试" : "领取", "claim-one"));
-    else if (advanced && s.enabled && d.status !== "MISSING") tools.push(button("claim", "再次执行"));
+    else if (advanced && s.enabled && d.status !== "MISSING") tools.push(button("rerun", "再次执行"));
     if (advanced && !isBuiltin) {
       if (s.runtime === "http") tools.push(button("heal", "自愈"));
       tools.push(button("yaml", "YAML"), button("delete", "删除", "btn-danger-ghost"));
@@ -247,8 +250,10 @@
     if (!s.unavailable_reason) tools.push('<label class="toggle">参与领取<span class="switch"><input type="checkbox" aria-label="启用 ' +
       name + '" data-act="toggle" data-id="' + id + '" ' + (s.enabled ? "checked" : "") + '/><span class="slider"></span></span></label>');
 
-    const fields = [["上次领取", esc(last)], ["剩余额度", quotaValue(d.quota)],
-      ["状态查询", d.checked_at ? esc(d.checked_at.slice(11, 16)) + " 已查询" : (d.can_check ? "未查询" : "不支持")]];
+    const checked = d.last_checked_at;
+    const checkText = checked ? esc(checked.slice(checked.startsWith(d.date) ? 11 : 5, 16)) +
+      (d.checked_at ? " 已查询" : " · 请刷新") : (d.can_check ? "未查询" : "不支持");
+    const fields = [["上次领取", esc(last)], ["剩余额度", quotaValue(d.quota)], ["状态查询", checkText]];
     if (d.next_refresh) fields.push(["平台刷新", esc(refreshTime(d)) + " (UTC" + esc(d.utc_offset) + ")"]);
     const meta = [s.id, TRUST_LABEL[s.trust], RISK_LABEL[s.risk], (s.hosts || []).join(", "),
       health ? "成功率 " + health.success_rate + "%" : "", s.expires_at, s.redeem_note].filter(Boolean);
@@ -270,10 +275,10 @@
       (tools.length ? '<div class="detail-tools">' + tools.join("") + '</div>' : "") + '</div></article>';
   }
 
-  function renderOverview(grouped, next) {
+  function renderOverview(board, next) {
+    const grouped = board.groups;
     const total = grouped.active.length;
     const done = grouped.done.length;
-    const count = grouped.todo.length;
     const ring = $("progressRing");
     const value = done + " / " + total;
     if (ring.getAttribute("aria-valuetext") !== value) {
@@ -283,19 +288,26 @@
       ring.setAttribute("aria-valuenow", String(done));
       ring.setAttribute("aria-valuetext", value);
     }
-    $("todayTitle").textContent = !total ? "暂无启用平台" : count ? "今日待办 " + count + " 项" : "今日已完成";
+    if ($("todayTitle").textContent !== board.title) $("todayTitle").textContent = board.title;
+    const firstUse = !state.data.demo && !state.ledger.length && total &&
+      grouped.active.every((s) => s.trust === "builtin" && s.daily.stage === "unchecked" && !s.daily.last_checked_at);
+    const note = board.note || (firstUse ? "先登录客户端，再刷新状态" : "");
+    $("todayNote").textContent = note;
+    $("todayNote").hidden = !note;
+    $("todayNote").classList.toggle("credited", board.complete);
     const date = new Date();
     $("localDate").textContent = date.toLocaleDateString("zh-CN", {month: "long", day: "numeric"}) +
       " " + date.toLocaleDateString("zh-CN", {weekday: "short"});
     $("scheduleText").textContent = next.enabled ? "下次 " + next.time : "设置定时";
   }
   function renderServices(svcs) {
-    const active = svcs.filter((s) => s.enabled);
-    const grouped = { active, todo: active.filter((s) => !s.daily.completed),
-      done: active.filter((s) => s.daily.completed), off: svcs.filter((s) => !s.enabled) };
-    renderOverview(grouped, state.data.schedule_next || {});
+    const board = signPilotDashboard(svcs, state.data.stats.today_real);
+    const grouped = board.groups;
+    renderOverview(board, state.data.schedule_next || {});
+    if (state.filter === "held" && !grouped.held.length) state.filter = "active";
     $("filters").querySelectorAll("button").forEach((btn) => {
       const key = btn.dataset.filter;
+      btn.hidden = key === "held" && !grouped.held.length;
       btn.title = FILTERS[key] + " " + grouped[key].length + " 个平台";
       btn.setAttribute("aria-pressed", String(key === state.filter));
     });
@@ -303,7 +315,8 @@
     const box = $("serviceList");
     const health = new Map((state.data.stats.by_service || []).map((b) => [b.service_id, b]));
     const empty = {active: grouped.off.length ? "没有已启用的平台。可在「已停用」中开启，或添加新平台。" : "请先添加平台。",
-      todo: "没有待处理的平台", done: "今天还没有已核验的领取记录", off: "没有已停用的平台"};
+      todo: grouped.held.length ? "没有可直接处理的平台，可在「待跟进」查看原因。" : "没有待处理的平台",
+      held: "没有待跟进的平台", done: "今天还没有确认完成的平台", off: "没有已停用的平台"};
     const html = state.visible.map((s) => serviceRow(s, health.get(s.id))).join("") ||
       '<div class="empty">' + empty[state.filter] + '</div>';
     // Preserve keyboard focus and avoid replacing rows every three seconds.
@@ -333,6 +346,7 @@
       el.setAttribute("aria-expanded", String(show));
       $(el.getAttribute("aria-controls")).hidden = !show;
     } else if (act === "claim") claim([id]);
+    else if (act === "rerun") claim([id], null, null, false);
     else if (act === "status") checkStatus([id]);
     else if (act === "heal") heal(id);
     else if (act === "delete") deleteService(id);
@@ -501,11 +515,12 @@
   // ---------------- 使用指南与演示 ----------------
   function showGuide() {
     const steps = [
-      ["查询", "登录本机客户端，点击「刷新状态」查询当前列表。只读结果最多保留 5 分钟。"],
+      ["查询", "「扫描本机」可识别已安装的客户端。登录后点击「刷新状态」查询当前列表。余额保留 5 分钟，已领状态保留至平台刷新或当天结束。"],
+      ["待跟进", "暂不可领、登录失效和未核验的平台不参加批量领取。请按提示处理，再点「重新查询」。"],
       ["领取", "行内「领取」只处理一个平台。「领取待办」只处理当前列表中符合条件的平台。"],
       ["授权", "首次及每次中高风险领取都需要核对桌面弹窗并输入确认码。低风险授权可以在高级模式撤销。"],
       ["查看详情", "展开平台查看上次领取、剩余额度和启用开关。平台未返回余额时显示「未获取」。"],
-      ["定时", "在设置中按电脑本地时间安排任务。平台的刷新时间按该平台时区显示。"],
+      ["定时", "定时任务按电脑本地时间运行。桌面版可单独开启平台刷新提醒，只通知，不领取。"],
     ];
     const html = steps.map(([title, text]) =>
       '<div class="guide-item"><strong>' + title + '</strong><p>' + text + '</p></div>').join("");
@@ -690,25 +705,25 @@
     if (note && note.error) toast("通知发送失败：" + note.error, true);
   }
 
-  function confirmBatch(scopes, approvalId) {
+  function confirmBatch(scopes, approvalId, pendingOnly = true) {
     openConfirm(scopes, async () => {
       const inp = $("modalBody").querySelector("[data-approval-code]");
       const code = inp.value.trim();
       if (!/^\d{6}$/.test(code)) { toast("请输入桌面弹窗显示的 6 位确认码", true); return; }
       closeModal();
-      await claim(scopes.map((s) => s.service), code, approvalId);
+      await claim(scopes.map((s) => s.service), code, approvalId, pendingOnly);
     });
     const field = $("modalBody").querySelector("[data-approval-code]");
     field.focus();
     field.onkeydown = (event) => { if (event.key === "Enter") $("modalOk").click(); };
   }
 
-  async function claim(ids, approvalCode, approvalId) {
+  async function claim(ids, approvalCode, approvalId, pendingOnly = true) {
     if (state.busy) return;
     if (!ids || !ids.length) { toast("没有可批量领取的平台"); return; }
     setBusy(true);
     try {
-      const payload = { ids };
+      const payload = { ids, pending_only: pendingOnly };
       if (approvalCode) {
         payload.approval_code = approvalCode;
         payload.approval_id = approvalId;
@@ -720,7 +735,7 @@
           toast(res.approval_hint || "当前进程无法弹窗，请使用本机 Windows 桌面端进行授权。", true);
           return;
         }
-        confirmBatch(res.needs_confirmation, res.approval_id);
+        confirmBatch(res.needs_confirmation, res.approval_id, pendingOnly);
         return;
       }
       handleResult(res);
@@ -948,32 +963,60 @@
   function closeAgentModal() {
     $("agentModal").classList.remove("open");
     $("agentModal").setAttribute("aria-hidden", "true");
+    if (agentScanData?.queried) refresh();
+    agentScanData = null;
   }
 
   async function runAgentScan() {
+    const scan = { installed: [], nativeIds: [], queried: false };
+    agentScanData = scan;
+    $("agentQuery").hidden = true;
+    $("agentQuery").disabled = false;
+    $("agentRescan").disabled = false;
     showMsg("agentMsg", "正在扫描本机已安装的 AI 工具…", "ok");
     $("agentList").innerHTML = "";
     try {
       const r = await api("/api/agents/scan", {});
+      if (scan !== agentScanData) return;
       if (!r.ok) return showMsg("agentMsg", r.message || "扫描失败", "err");
-      agentScanData = r;
-      const installed = r.installed || [];
-      renderAgentList(installed, null);
-      showMsg("agentMsg", installed.length ? ("共识别到 " + installed.length + " 个本机 AI 工具/扩展") : "没有扫描到常见的第三方 AI 工具", installed.length ? "ok" : "");
+      scan.installed = r.installed || [];
+      renderAgentList(scan.installed, null);
       const enabled = new Set((state.data?.services || []).filter((s) => s.daily.can_check).map((s) => s.id));
-      const nativeIds = installed.filter((a) => a.support === "native" && enabled.has(a.recipe_id)).map((a) => a.recipe_id);
-      if (nativeIds.length) {
-        showMsg("agentMsg", "正在只读查询内置平台今日状态…", "ok");
-        const chk = await api("/api/agents/check", { ids: nativeIds });
-        renderAgentList(installed, chk.results || {});
-        showMsg("agentMsg", "共识别到 " + installed.length + " 个本机 AI 工具；内置平台状态已更新（只读查询，不领取）", "ok");
-      }
+      const native = scan.installed.filter((a) => a.support === "native" && enabled.has(a.recipe_id));
+      scan.nativeIds = [...new Set(native.map((a) => a.recipe_id))];
+      const count = scan.nativeIds.length;
+      $("agentQuery").hidden = !count;
+      const info = count ? "有 " + count + " 个内置平台可查询。请先在客户端登录。"
+        : scan.installed.length ? "已识别 " + scan.installed.length + " 个工具，暂未发现可直接查询的平台。"
+        : "还没有检测到已安装的 AI 工具。也可以在首页手动添加平台。";
+      showMsg("agentMsg", info, count ? "ok" : "");
       const missing = r.missing_builtin || [];
-      if (!installed.length && missing.length) {
-        $("agentList").innerHTML = '<div class="empty">内置支持的 ' + esc(missing.map((x) => x.name).join("、")) + " 当前未检测到客户端；安装并登录后重新扫描即可。</div>";
+      if (!scan.installed.length && missing.length) {
+        $("agentList").innerHTML = '<div class="empty">未检测到 ' + esc(missing.map((x) => x.name).join("、")) + " 客户端。安装并登录后重新扫描即可。</div>";
       }
     } catch (e) {
-      showMsg("agentMsg", "扫描失败：" + e.message, "err");
+      if (scan === agentScanData) showMsg("agentMsg", "扫描失败：" + e.message, "err");
+    }
+  }
+
+  async function queryInstalled() {
+    const scan = agentScanData;
+    if (!scan?.nativeIds.length || $("agentQuery").disabled) return;
+    $("agentRescan").disabled = $("agentQuery").disabled = true;
+    scan.queried = true;
+    showMsg("agentMsg", "正在只读查询内置平台…", "ok");
+    try {
+      const response = await api("/api/agents/check", { ids: scan.nativeIds });
+      if (scan !== agentScanData) return;
+      if (!response.ok) throw new Error(response.message || "请稍后重新查询");
+      const results = response.results || {};
+      renderAgentList(scan.installed, results);
+      const failed = scan.nativeIds.filter((id) => !results[id] || results[id].status === "FAILED").length;
+      showMsg("agentMsg", failed ? failed + " 个平台未能查询，请按提示处理。" : "状态已更新，未执行领取。", failed ? "err" : "ok");
+    } catch (e) {
+      if (scan === agentScanData) showMsg("agentMsg", "查询失败：" + e.message, "err");
+    } finally {
+      if (scan === agentScanData) $("agentRescan").disabled = $("agentQuery").disabled = false;
     }
   }
 
@@ -990,10 +1033,12 @@
         right = '<span class="muted">已停用</span>';
       } else if (a.support === "native" && a.recipe_id) {
         const r = checks && checks[a.recipe_id];
-        let chip = '<span class="chip">查询中</span>';
+        let chip = '<span class="chip">待查询</span>';
         if (r) {
           const cls = r.status === "FAILED" ? "err" : (OK_STATUS.includes(r.status) ? "ok" : "");
-          const txt = r.status === "ALREADY" ? "今天已领" : (r.status === "READY" ? "今天可领" : (r.status === "FAILED" ? (r.error_code === "TIMEOUT" ? "查询超时" : "未登录/不可用") : (ST[r.status] || r.status)));
+          const txt = r.status === "FAILED" ? (r.error_code === "TIMEOUT" ? "查询超时"
+            : r.error_code === "AUTH_EXPIRED" ? "请重新登录" : ERROR_TEXT[r.error_code] || "查询失败")
+            : (ST[r.status] || r.status);
           chip = '<span class="chip ' + cls + '" title="' + esc(r.message || "") + '">' + esc(txt) + "</span>";
         }
         right = chip + (r && r.status === "READY" ? '<button class="btn btn-sm btn-primary" data-agent-claim="' + esc(a.recipe_id) + '">领取</button>' : "");
@@ -1083,6 +1128,12 @@
     $("setSchedEnabled").checked = !!cfg.schedule_enabled;
     $("setSchedTimes").value = cfg.schedule_times || cfg.schedule_time || "";
     $("setCatchup").checked = cfg.schedule_catchup !== false;
+    $("reminderRow").hidden = !d.desktop;
+    $("reminderHint").hidden = !d.desktop;
+    $("setRefreshReminders").checked = cfg.refresh_reminders === true;
+    $("currentVersion").textContent = "SignPilot v" + d.version;
+    $("updateInfo").hidden = true;
+    $("releaseLink").hidden = true;
     $("setNotifyMode").value = cfg.notify_mode || "on_fail";
     $("setNotifyType").value = cfg.notify_type || "custom";
     $("setWebhook").value = "";
@@ -1110,6 +1161,28 @@
     $("settingsModal").setAttribute("aria-hidden", "true");
   }
 
+  async function checkUpdates() {
+    const button = $("btnCheckUpdates");
+    if (button.disabled) return;
+    button.disabled = true;
+    const info = $("updateInfo");
+    info.hidden = false;
+    info.textContent = "正在检查 GitHub 发布页…";
+    $("releaseLink").hidden = true;
+    try {
+      const r = await api("/api/updates/check", {});
+      info.textContent = !r.ok ? r.message : r.available
+        ? "发现 v" + r.latest + "。请从系统托盘退出旧版后再替换文件。"
+        : "已是最新版本。";
+      $("releaseLink").hidden = r.ok && !r.available;
+    } catch (_) {
+      info.textContent = "检查失败，请稍后重试。";
+      $("releaseLink").hidden = false;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   async function saveSettings() {
     try {
       const theme = $("setTheme").value;
@@ -1118,6 +1191,7 @@
         schedule_times: ($("setSchedTimes").value || "").trim(),
         schedule_time: (($("setSchedTimes").value || "").split(",")[0] || "09:05").trim(),
         schedule_catchup: $("setCatchup").checked,
+        ...(state.data.desktop ? {refresh_reminders: $("setRefreshReminders").checked} : {}),
         notify_mode: $("setNotifyMode").value,
         notify_type: $("setNotifyType").value,
         allow_local_code: $("setAllowCode").checked,
@@ -1201,6 +1275,7 @@
   $("agentModalClose").onclick = closeAgentModal;
   $("agentModalOk").onclick = closeAgentModal;
   $("agentRescan").onclick = runAgentScan;
+  $("agentQuery").onclick = queryInstalled;
   $("agentModal").addEventListener("click", (e) => { if (e.target === $("agentModal")) closeAgentModal(); });
   $("btnAdd").onclick = openAddModal;
   $("addModalClose").onclick = closeAddModal;
@@ -1221,6 +1296,7 @@
   $("settingsModalCancel").onclick = closeSettings;
   $("settingsModal").addEventListener("click", (e) => { if (e.target === $("settingsModal")) closeSettings(); });
   $("btnSaveSettings").onclick = saveSettings;
+  $("btnCheckUpdates").onclick = checkUpdates;
   $("btnCloudPrepare").onclick = cloudPrepare;
   $("btnExport").onclick = exportBundle;
   $("modalClose").onclick = closeModal;

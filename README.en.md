@@ -18,7 +18,7 @@
 
 > **Positioning**: SignPilot 2.x is an **experimental tool for developers, not a consumer-ready app**. It focuses on one problem: if you use several AI coding tools, their daily free credits/rewards are scattered across clients, easy to miss, and you may not want to hand cookies to a third-party server. It is not a general check-in script marketplace and does not support multi-account abuse.
 >
-> **v2.6.1** · [Windows download and checksums](https://github.com/hankeblown/SignPilot/releases/tag/v2.6.1) · [Changelog](CHANGELOG.md)
+> **v2.6.2** · [Windows download and checksums](https://github.com/hankeblown/SignPilot/releases/tag/v2.6.2) · [Changelog](CHANGELOG.md)
 
 ---
 
@@ -26,7 +26,7 @@
 
 The dashboard answers three questions.
 
-1. **What is left to do?** Check daily progress, pending actions, previous receipts and configured refresh times. A refresh queries supported platforms in the current view. Results stay in memory for up to five minutes.
+1. **What is left to do?** Check daily progress, pending actions, previous receipts and configured refresh times. A refresh queries supported platforms in the current view. Balances stay in memory for up to five minutes. Eligibility is stored separately and survives restarts until the next platform refresh or local day boundary. A status check never adds a reward receipt.
 2. **Which actions will run?** A row button claims one reward. The batch button targets eligible platforms in the current view and disappears when there are none. First-time and medium or high-risk claims require a one-time code from the native desktop dialog.
 3. **What did I receive?** The dashboard keeps verified rewards separate from account balances. A missing balance stays unknown. Advanced mode shows the ledger, including duplicate attempts and failed checks.
 
@@ -36,7 +36,7 @@ The dashboard answers three questions.
 
 ## Real usage
 
-<p align="center"><img src="docs/assets/dashboard.png" alt="SignPilot v2.6.1 compact Windows dashboard with two platforms awaiting a status check" width="96%" /></p>
+<p align="center"><img src="docs/assets/dashboard.png" alt="SignPilot v2.6.2 compact Windows dashboard with two platforms awaiting a status check" width="96%" /></p>
 
 [Dark theme](docs/assets/dashboard-dark.png) · [Narrow layout](docs/assets/dashboard-mobile.png) · [Advanced view](docs/assets/dashboard-advanced.png) · [Simulated rewards](docs/assets/daily-board.png)
 
@@ -48,13 +48,13 @@ The dashboard answers three questions.
 
 | Platform | What it does | Risk / approval | Verification status (as of 2026-12-28) |
 |---|---|---|---|
-| **Trae CN** | Reads local login state, claims daily check-in credits, supports status query and verification | Medium: 6-digit code on every claim | Code and offline tests pass; not yet re-verified with a real account |
+| **Trae CN** | Reads local login state, claims daily check-in credits, supports status query and verification | Medium: 6-digit code on every claim | Campaign status supported. Live claims still need verification |
 | **Qoder CN** | Activity status and daily claim. The adapter uses 10:00 (UTC+8) as a reference | Medium risk, code required on every claim | Offline tests cover campaign matching and reported amounts |
 | **WorkBuddy** | Former daily check-in adapter | High: disabled (old implementation executed external scripts) | Disabled; use a web recipe or login capture window |
 | **Any HTTP platform** | cURL import, URL auto-detection, login capture window; cloud hosting supported | Runs under permissions you declare | User-added; depends on the target site's current API |
 | **Demo platforms** | Simulated rewards and balances, API changes and retries | Local simulation in a separate directory | Covered by offline tests |
 
-> The built-in adapters depend on local client sessions and may break when a platform changes its API. **As of 2026-12-28, Trae CN and Qoder CN have not been re-verified with real accounts.** These adapters report activity status. Their account balances are unavailable. The v2.6.1 source includes 197 offline tests.
+> The built-in adapters depend on local client sessions and may break when a platform changes its API. **As of 2026-12-28, Live claims on Trae CN and Qoder CN still need verification.** These adapters report activity status. Their account balances are unavailable. The v2.6.2 source includes 219 Python tests and 7 JavaScript tests.
 
 ---
 

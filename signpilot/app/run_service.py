@@ -56,7 +56,7 @@ def render_value(node, cap, vault, settings=None, now=None):
 
 
 class RunService:
-    def __init__(self, registry, vault, ledger, policy, settings, http, notifier, approvals=None):
+    def __init__(self, registry, vault, ledger, policy, settings, http, notifier, approvals=None, daily_targets=None):
         self.registry = registry
         self.vault = vault
         self.ledger = ledger
@@ -65,7 +65,8 @@ class RunService:
         self.http = http
         self.notifier = notifier
         self.approvals = approvals or ApprovalService()
-        self.board = DailyBoard(settings)
+        self.daily_targets = daily_targets
+        self.board = DailyBoard(settings, ledger.storage)
         self.active = False
         self._lock = threading.Lock()
         self._scanning = set()
@@ -402,7 +403,7 @@ class RunService:
     def run(self, ids=None, action: str = "claim", dry_run: bool = False,
             confirm: bool = False, runner: str = "local",
             channel: str = "cli", approval_token: str = "", approval_code: str = "",
-            approval_id: str = "") -> dict:
+            approval_id: str = "", pending_only: bool = False) -> dict:
         """执行批次。
 
         人工审批规则（v2.5）：
@@ -441,6 +442,11 @@ class RunService:
             # retry must only execute the outstanding portion of that batch.
             if approval is not None:
                 selected = [c for c in selected if c.id in approval["ids"]]
+            if pending_only and action == "claim":
+                # The page or approval prompt may be older than the most recent
+                # status. Recheck while this batch owns the runner, never expand it.
+                eligible = set(self.daily_targets()) if self.daily_targets else set()
+                selected = [c for c in selected if c.id in eligible]
             pre_results = []
             needs_confirmation = []
             runnable = []

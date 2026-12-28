@@ -4,6 +4,8 @@ import json
 import os
 import threading
 
+from ..core import timeutil
+
 
 def parse_times(cfg: dict) -> list:
     raw = cfg.get("schedule_times")
@@ -31,12 +33,57 @@ def _minutes(hhmm: str) -> int:
     return int(hhmm[:2]) * 60 + int(hhmm[3:])
 
 
+class RefreshReminders:
+    """Opt-in local reminders, independent of scheduled claims and webhooks."""
+
+    def __init__(self, runtime, notify):
+        self.runtime = runtime
+        self.notify = notify
+
+    def check_once(self, now):
+        rt = self.runtime
+        if rt.demo:
+            return
+        candidates = {}
+        for cap in rt.registry.list():
+            hhmm = cap.raw.get("refresh_at") or getattr(cap, "refresh_at", "")
+            if not cap.enabled or not hhmm:
+                continue
+            offset = timeutil.resolve_offset(cap, rt.settings)
+            local = timeutil.now_in(offset, now.astimezone())
+            hour, minute = map(int, hhmm.split(":"))
+            slot = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            if slot > local:
+                slot -= datetime.timedelta(days=1)
+            if local - slot < datetime.timedelta(minutes=5):
+                candidates[cap.id] = slot.isoformat()
+        if not candidates:
+            return
+        services = rt.state_services()
+        names = []
+        with rt.storage.connect() as conn:
+            for svc in services:
+                cid = svc["id"]
+                if cid not in candidates or not svc["daily"]["can_batch"]:
+                    continue
+                changed = conn.execute(
+                    "INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE "
+                    "SET value=excluded.value WHERE meta.value<>excluded.value",
+                    ("refresh_reminded:" + cid, candidates[cid]))
+                if changed.rowcount:
+                    names.append(svc["name"])
+        if names:
+            label = "、".join(names[:3]) + (f" 等 {len(names)} 个平台" if len(names) > 3 else "")
+            self.notify("SignPilot · 平台刷新提醒", f"{label} 已到参考刷新时间。打开控制台查询最新状态。")
+
+
 class DailyScheduler(threading.Thread):
-    def __init__(self, get_config, run_callback, state_file: str = None):
+    def __init__(self, get_config, run_callback, state_file: str = None, reminders=None):
         super().__init__(daemon=True)
         self.get_config = get_config
         self.run_callback = run_callback  # run_callback(reason_str)
         self.state_file = state_file
+        self.reminders = reminders
         self._stop_event = threading.Event()
         self._lock = threading.Lock()
         self._fired = self._load_fired()
@@ -86,12 +133,18 @@ class DailyScheduler(threading.Thread):
     def check_once(self, now: datetime.datetime = None, boot: bool = False) -> list:
         """执行一次到期判断；返回本次触发的槽位列表（便于测试验证）。"""
         cfg = self.get_config() or {}
+        now = now or datetime.datetime.now()
+        if self.reminders is not None and cfg.get("refresh_reminders") is True:
+            try:
+                self.reminders.check_once(now)
+            except Exception:
+                # A local notification failure must not cancel scheduled work.
+                pass
         if not cfg.get("schedule_enabled"):
             return []
         times = parse_times(cfg)
         if not times:
             return []
-        now = now or datetime.datetime.now()
         today = now.strftime("%Y-%m-%d")
         hhmm = now.strftime("%H:%M")
         with self._lock:

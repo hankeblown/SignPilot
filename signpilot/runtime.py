@@ -5,6 +5,7 @@ from pathlib import Path
 from .app.approval_service import ApprovalService
 from .app.capability_service import CapabilityService
 from .app.compile_service import CompileService
+from .app.daily_board import period_start
 from .app.ledger_service import LedgerService
 from .app.run_service import RunService
 from .core.policy import PolicyEngine
@@ -64,7 +65,7 @@ class Runtime:
             self.approvals.prompter = approver
         self.runner = RunService(
             self.registry, self.vault, self.ledger, self.policy, self.settings, self.http, self.notifier,
-            approvals=self.approvals,
+            approvals=self.approvals, daily_targets=self.daily_targets,
         )
         self.compiler = CompileService(
             self.registry, self.vault, self.policy, self.settings, self.http, self.ledger
@@ -73,11 +74,25 @@ class Runtime:
     def daily_targets(self) -> list:
         return [s["id"] for s in self.state_services() if s["daily"]["can_batch"]]
 
+    def invalidate_secret_checks(self, keys):
+        changed = set(keys)
+        if changed:
+            for cap in self.registry.list():
+                if changed.intersection(cap.secrets):
+                    self.runner.board.forget(cap.id)
+
+    def save_service_secrets(self, mapping):
+        self.vault.set_many(mapping)
+        self.invalidate_secret_checks(mapping)
+
     def state_services(self) -> list:
         caps = self.registry.list()
         cfg = self.settings.load()
         clocks = {c.id: timeutil.now_in(timeutil.resolve_offset(c, cfg)) for c in caps}
-        last, proofs = self.ledger.daily_receipts({k: t.date().isoformat() for k, t in clocks.items()})
+        starts = {c.id: period_start(c, clocks[c.id]) for c in caps}
+        last, proofs = self.ledger.daily_receipts({k: t.date().isoformat() for k, t in clocks.items()},
+                                                  period_starts=starts)
+        checks = self.runner.board.snapshot(clocks)
         consents = {row["capability_id"]: row["scopes"] for row in self.ledger.list_consents()}
         out = []
         for cap in caps:
@@ -88,7 +103,7 @@ class Runtime:
             d["disabled_reason"] = str(getattr(cap, "disabled_reason", "") or "")
             rec = last.get(cap.id)
             d["daily"] = self.runner.board.describe(cap, rec, proofs.get(cap.id),
-                                                    d["missing_secrets"], clocks[cap.id])
+                                                    d["missing_secrets"], clocks[cap.id], checks.get(cap.id))
             if rec:
                 d["last_status"] = rec["status"]
                 d["last_message"] = rec["message"]

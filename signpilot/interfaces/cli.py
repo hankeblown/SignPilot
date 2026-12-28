@@ -246,11 +246,15 @@ def cmd_vault(args):
             print("值不能为空", file=sys.stderr)
             return 1
         rt.vault.set(args.key, value)
+        rt.invalidate_secret_checks([args.key])
         rt.ledger.audit("user", "vault.set", args.key, "ok", "")
         print(f"已保存密钥：{args.key}（状态：{'已配置' if rt.vault.has(args.key) else '未配置'}）")
         return 0
     if sub == "rm":
-        print("已删除" if rt.vault.delete(args.key) else "未找到")
+        removed = rt.vault.delete(args.key)
+        if removed:
+            rt.invalidate_secret_checks([args.key])
+        print("已删除" if removed else "未找到")
         return 0
     st = rt.vault.status()
     if not st:
@@ -495,7 +499,7 @@ def cmd_import_curl(args):
     except Exception as exc:
         print(f"导入失败：{exc}", file=sys.stderr)
         return 1
-    rt.vault.set_many(built["secrets"])
+    rt.save_service_secrets(built["secrets"])
     saved = rt.registry.save_user(built["manifest"])
     rt.ledger.audit("user", "capability.import_curl", saved.id, "ok", f"{len(built['secrets'])} secrets")
     print(f"已导入能力：{saved.id}（{saved.name}），密钥已存入保险箱：{', '.join(built['secrets'].keys()) or '无'}")
@@ -527,7 +531,7 @@ def cmd_serve(args):
     def _scheduled(reason):
         rt.runner.log(f"定时任务触发：{reason}")
         import threading
-        threading.Thread(target=lambda: rt.runner.run(ids=rt.daily_targets(), action="claim", channel="schedule"),
+        threading.Thread(target=lambda: rt.runner.run(pending_only=True, action="claim", channel="schedule"),
                          daemon=True).start()
 
     scheduler = DailyScheduler(rt.settings.load, _scheduled, state_file=os.path.join(rt.home, "schedule_fired.json"))

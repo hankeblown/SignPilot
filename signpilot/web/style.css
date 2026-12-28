@@ -156,6 +156,21 @@ button, .btn, a { transition: background .15s ease, color .15s ease, border-colo
 #progressCount span { color: var(--muted); font-weight: 400; }
 .overview h1 { margin: 0; color: var(--text); font: 650 30px/1.35 var(--font-sans); letter-spacing: -.7px; }
 .overview-meta { margin-top: 7px; gap: 14px; color: var(--muted); font-size: 13px; }
+.today-note { margin-top: 4px; color: var(--text-2); font-size: 13px; }
+.today-note.credited { color: var(--brand-text); font-weight: 600; }
+.version-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#releaseLink { font-size: 13px; color: var(--brand-text); }
+#agentModal .modal-actions { flex-wrap: wrap; }
+@property --progress {
+  syntax: "<percentage>";
+  initial-value: 0%;
+  inherits: false;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .progress-ring { transition: --progress .34s ease-out; }
+  .service-details:not([hidden]) { animation: reveal-details .16s ease-out; }
+  @keyframes reveal-details { from { opacity: 0; transform: translateY(-3px); } }
+}
 #scheduleLink { gap: 6px; position: relative; }
 #scheduleLink::before { content: ""; margin-right: 7px; background: var(--border-strong); width: 1px; height: 12px; }
 .overview-actions { gap: 10px; }
@@ -472,6 +487,7 @@ select.input { flex: 0 1 auto; }
   .logo { width: 24px; }
   .seg-btn { padding: 5px 7px; }
   #filters { gap: 10px; }
+  #filters:has([data-filter="held"]:not([hidden])) { gap: 7px; }
   #filters button { font-size: 12px; }
   .overview h1 { font-size: 23px; }
   .overview-meta { flex-wrap: wrap; gap: 4px 8px; }

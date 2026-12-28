@@ -14,6 +14,7 @@ DEFAULTS = {
     "allow_local_code": False,      # 是否允许 command/python 本地能力
     "theme": "light",
     "schedule_enabled": False,
+    "refresh_reminders": False,     # 仅桌面端本地通知，不查询、不领取
     "schedule_time": "09:05",
     "schedule_times": "",           # 多个时间点，如 "08:30, 10:05, 20:00"
     "schedule_catchup": True,       # 错过时间后补跑最近一次

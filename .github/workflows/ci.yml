@@ -45,5 +45,8 @@ jobs:
       - name: Check dashboard JavaScript syntax
         run: node --check signpilot/web/app.js
 
+      - name: Test dashboard summaries and filters
+        run: node --test tests/dashboard.test.cjs
+
       - name: Check HTML/JS/CSS assets are present
         run: python -c "import os; [os.path.isfile(p) or (_ for _ in ()).throw(FileNotFoundError(p)) for p in ['signpilot/web/index.html','signpilot/web/app.js','signpilot/web/style.css','signpilot/web/favicon.ico','README.md','LICENSE','docs/assets/hero.svg','docs/assets/architecture.svg','docs/assets/daily-board.png','docs/assets/dashboard.png','docs/assets/dashboard-dark.png','docs/assets/dashboard-mobile.png','docs/assets/dashboard-advanced.png']]"

@@ -101,9 +101,10 @@ jobs:
 
             下载 `SignPilot.exe`，双击打开本地控制台。升级前请先从系统托盘退出旧版本。用 `Get-FileHash .\SignPilot.exe -Algorithm SHA256` 对照附件 `SHA256SUMS.txt`。未配置 Azure Trusted Signing 时文件未签名。
 
-            - 简洁首页集中展示进度、余额和平台操作。展开单个平台可查看上次领取与启用开关。
-            - 「刷新状态」与「领取待办」只处理当前列表。中高风险平台每次都要人工确认。
-            - 首次使用可在页脚点击「试用演示」。演示账本使用独立目录。
+            - 已领取的查询结果可以跨重启保留，余额缓存过期后不会重新加入待办。执行前还会复核一次领取范围。
+            - 「待跟进」集中显示等待刷新、需要登录和待核验的平台。全部完成后可看到今日已核验到账合计。
+            - 扫描本机与查询平台分开操作。桌面端可以单独开启刷新提醒，默认关闭。
+            - 在设置页手动检查新版本。首次启动新增本机状态缓存表，保留已有账本。
             - [快速开始](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/QUICKSTART.md) · [配方说明](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/CAPABILITY_SPEC.md)
 
   publish-pypi:

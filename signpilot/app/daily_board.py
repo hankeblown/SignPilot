@@ -8,7 +8,7 @@ import threading
 from ..core import timeutil
 from ..core.assertion import dig
 from ..core.models import (
-    ALREADY, CLAIMED, DONE, FAILED, UNAVAILABLE, UNVERIFIED,
+    ALREADY, CLAIMED, DONE, FAILED, READY, UNAVAILABLE, UNVERIFIED,
     E_AUTH, E_POLICY, E_RATE, E_VERIFY,
 )
 
@@ -43,83 +43,166 @@ def _refresh(cap, now):
     return target if target > now else target + datetime.timedelta(days=1)
 
 
+def period_start(cap, now):
+    refresh = _refresh(cap, now)
+    if refresh:
+        return refresh - datetime.timedelta(days=1)
+    return now.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
 def _revision(cap):
-    return hashlib.sha256(json.dumps(cap.raw, sort_keys=True, default=str).encode()).digest()
+    return hashlib.sha256(json.dumps(cap.raw, sort_keys=True, default=str).encode()).hexdigest()
+
+
+_BLOCKING = (E_AUTH, E_POLICY, E_RATE, E_VERIFY)
+
+
+def _stage(enabled, completed, missing, status, error, can_check):
+    if not enabled:
+        return "off"
+    if completed:
+        return "done"
+    if missing or error == E_AUTH:
+        return "login"
+    if status == UNAVAILABLE:
+        return "waiting"
+    if status == UNVERIFIED or error in _BLOCKING:
+        return "attention"
+    if status == "UNKNOWN" and can_check:
+        return "unchecked"
+    return "ready" if status in (READY, "UNKNOWN") else "retry"
 
 
 class DailyBoard:
-    """Keep only the latest display fields in memory, separate from claim receipts."""
+    """Separate short-lived balances, eligibility observations and receipt evidence."""
 
-    def __init__(self, settings):
+    def __init__(self, settings, storage):
         self.settings = settings
-        self._checks = {}
+        self.storage = storage
+        self._quotas = {}
         self._lock = threading.Lock()
 
     def forget(self, cid):
-        with self._lock:
-            self._checks.pop(cid, None)
+        with self._lock, self.storage.connect() as conn:
+            conn.execute("DELETE FROM status_cache WHERE service_id=?", (cid,))
+            self._quotas.pop(cid, None)
 
     def observe(self, cap, result):
+        # A read-only query must never create a receipt or persist a balance,
+        # provider message, response, account identifier or authentication data.
         now = timeutil.now_in(timeutil.resolve_offset(cap, self.settings))
-        check = {
-            "at": now, "status": result.status, "error_code": result.error_code,
-            "quota": result.extra.get("quota"), "source": _revision(cap),
-        }
-        with self._lock:
-            self._checks[cap.id] = check
+        at = now.isoformat()
+        rev = _revision(cap)
+        status, error = result.status, result.error_code or ""
+        if status == ALREADY and not result.verified:
+            status, error = UNVERIFIED, E_VERIFY
+        with self._lock, self.storage.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            hold = ("", "", "")
+            if status in (ALREADY, UNAVAILABLE, UNVERIFIED) or error in _BLOCKING:
+                hold = (at, status, error)
+            elif status != READY:
+                # A transient error cannot turn an earlier "already claimed"
+                # or "unavailable" into a second batch candidate.
+                previous = conn.execute(
+                    "SELECT hold_at,hold_status,hold_error FROM status_cache WHERE service_id=? AND revision=?",
+                    (cap.id, rev)).fetchone()
+                if previous:
+                    hold = tuple(previous)
+            conn.execute(
+                "INSERT OR REPLACE INTO status_cache "
+                "(service_id,revision,checked_at,status,error_code,hold_at,hold_status,hold_error) "
+                "VALUES (?,?,?,?,?,?,?,?)", (cap.id, rev, at, status, error, *hold))
+            quota = result.extra.get("quota") if status in (READY, ALREADY) else None
+            if quota:
+                self._quotas[cap.id] = (now, rev, quota)
+            else:
+                self._quotas.pop(cap.id, None)
 
-    def describe(self, cap, last, proof, missing, now):
+    def snapshot(self, clocks):
+        """One read for the entire dashboard, including updates by other processes."""
+        with self._lock, self.storage.connect() as conn:
+            rows = {r["service_id"]: dict(r) for r in conn.execute("SELECT * FROM status_cache")}
+            for cid, (at, rev, quota) in list(self._quotas.items()):
+                row = rows.get(cid)
+                now = clocks.get(cid)
+                if (now and at.date() == now.date() and at.utcoffset() == now.utcoffset()
+                        and datetime.timedelta(0) <= now - at < FRESH_FOR
+                        and row and row["checked_at"] == at.isoformat() and row["revision"] == rev):
+                    row["quota"] = quota
+                else:
+                    self._quotas.pop(cid, None)
+            return rows
+
+    @staticmethod
+    def _current_check(cap, row, now, start, last):
+        if not row or row["revision"] != _revision(cap):
+            return None, None
+        try:
+            at = datetime.datetime.fromisoformat(row["checked_at"])
+            held_at = datetime.datetime.fromisoformat(row["hold_at"]) if row["hold_at"] else None
+        except (TypeError, ValueError):
+            return None, None
+        if (at.utcoffset() != now.utcoffset() or at > now
+                or (last and last["ts"] > at.strftime("%Y-%m-%d %H:%M:%S"))):
+            return None, None
+        last_checked = at.strftime("%Y-%m-%d %H:%M:%S")
+        fresh = at >= start and at.date() == now.date() and now - at < FRESH_FOR
+        held = (held_at is not None and held_at.utcoffset() == now.utcoffset() and held_at <= now
+                and (held_at >= start or row["hold_error"] in (E_AUTH, E_POLICY)))
+        if not held and not fresh:
+            return last_checked, None
+        status, error = (row["hold_status"], row["hold_error"]) if held else (row["status"], row["error_code"])
+        if held and held_at.date() != now.date() and status == ALREADY:
+            # Yesterday's offer is still closed. It is not today's completion.
+            status = UNAVAILABLE
+        return last_checked, {
+            "at": at if fresh else held_at, "status": status, "error": error,
+            "observed": row["status"] if fresh else status,
+            "check_error": row["error_code"] if fresh else error,
+            "quota": row.get("quota") if fresh else None,
+        }
+
+    def describe(self, cap, last, proof, missing, now, row=None):
         day = now.date().isoformat()
         refresh = _refresh(cap, now)
-        with self._lock:
-            check = self._checks.get(cap.id)
-        if check:
-            at = check["at"]
-            if (at.date() != now.date() or at.utcoffset() != now.utcoffset()
-                    or not datetime.timedelta(0) <= now - at < FRESH_FOR
-                    or (refresh and at < refresh - datetime.timedelta(days=1))
-                    or check["source"] != _revision(cap)
-                    or (last and last["ts"] > at.strftime("%Y-%m-%d %H:%M:%S"))):
-                check = None
-
+        start = period_start(cap, now)
+        last_checked, check = self._current_check(cap, row, now, start, last)
         today = last if last and last["date"] == day else None
-        # The daily claim ledger stays on calendar days. A blocked activity can
-        # become available at its published refresh time without a new receipt.
-        if today and refresh and today["status"] == UNAVAILABLE:
-            period_start = (refresh - datetime.timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
-            if today["ts"] < period_start:
-                today = None
         completed = bool(proof)
-        status = "UNKNOWN"
-        error = ""
+        status, error = "UNKNOWN", ""
+        # Calendar-day accounting is independent of a provider's refresh hour.
         if today:
-            status = today["status"]
-            error = today["error_code"]
+            status, error = today["status"], today["error_code"]
             if status in (CLAIMED, ALREADY, DONE) and not today["verified"]:
                 status = UNVERIFIED
+            if status == UNAVAILABLE and today["ts"] < start.strftime("%Y-%m-%d %H:%M:%S"):
+                status, error = "UNKNOWN", ""
+        if last and last.get("pending_refresh") and error not in _BLOCKING:
+            status = UNAVAILABLE
         if proof:
             status, error = proof["status"], ""
-        if check:
-            if check["status"] == ALREADY:
-                completed = True
-            if not proof:
-                status, error = check["status"], check["error_code"]
+        elif check:
+            status, error = check["status"], check["error"]
+            completed = status == ALREADY
         if not cap.enabled or missing:
             status = "DISABLED" if not cap.enabled else "MISSING"
             check, error, completed = None, "", False
+            last_checked = None
 
+        can_check = bool(cap.enabled and not missing and
+                         (cap.runtime == "python" or (cap.runtime == "http" and cap.status_request)))
+        stage = _stage(cap.enabled, completed, missing, status, error, can_check)
         return {
-            "date": day, "utc_offset": now.tzname(), "status": status,
+            "date": day, "utc_offset": now.tzname(), "status": status, "stage": stage,
             "error_code": error, "completed": completed,
             "received": proof["amount_real"] if proof and proof["status"] == CLAIMED else 0,
+            "last_checked_at": last_checked,
             "checked_at": check["at"].strftime("%Y-%m-%d %H:%M:%S") if check else None,
-            "check_status": check["status"] if check else None,
-            "check_error": check["error_code"] if check and check["status"] == FAILED else "",
+            "check_status": check["observed"] if check else None,
+            "check_error": check["check_error"] if check and check["observed"] == FAILED else "",
             "quota": check["quota"] if check else None,
             "next_refresh": refresh.strftime("%Y-%m-%d %H:%M") if refresh else None,
-            "can_check": bool(cap.enabled and not missing and
-                              (cap.runtime == "python" or (cap.runtime == "http" and cap.status_request))),
-            "can_batch": bool(cap.enabled and not missing and not completed
-                              and status not in (UNAVAILABLE, UNVERIFIED)
-                              and error not in (E_AUTH, E_VERIFY, E_RATE, E_POLICY)),
+            "can_check": can_check,
+            "can_batch": stage in ("ready", "unchecked", "retry"),
         }

@@ -44,7 +44,8 @@
           <span id="progressCount">—</span>
         </div>
         <div class="overview-title">
-          <h1 id="todayTitle">今日领取</h1>
+          <h1 id="todayTitle" aria-live="polite">今日领取</h1>
+          <div id="todayNote" class="today-note" hidden></div>
           <div class="overview-meta">
             <time id="localDate"></time>
             <button id="scheduleLink" title="定时按电脑本地时间运行，点击设置">
@@ -94,6 +95,7 @@
         <div id="filters" aria-label="筛选平台" role="group">
           <button data-filter="active" aria-pressed="true">已启用</button>
           <button data-filter="todo" aria-pressed="false">待处理</button>
+          <button data-filter="held" aria-pressed="false" hidden>待跟进</button>
           <button data-filter="done" aria-pressed="false">已完成</button>
           <button data-filter="off" aria-pressed="false">已停用</button>
         </div>
@@ -214,13 +216,14 @@
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
         </button>
       </div>
-      <p class="modal-desc">自动识别电脑里已安装的 AI 客户端与编程扩展。内置支持的平台可只读查询今日状态并直接领取，其他平台可一键跳转网址检测。</p>
+      <p class="modal-desc">先在本机识别 AI 客户端与扩展。点击「查询已安装平台」才会向对应平台查询状态。扫描和查询都不会领取积分。</p>
       <div class="modal-body">
         <div class="inline-msg" id="agentMsg"></div>
         <div id="agentList" class="agent-list"></div>
       </div>
       <div class="modal-actions">
         <button class="btn" id="agentRescan">重新扫描</button>
+        <button class="btn" id="agentQuery" hidden>查询已安装平台</button>
         <button class="btn btn-primary" id="agentModalOk">完成</button>
       </div>
     </div>
@@ -297,6 +300,8 @@
             <label class="check-row inline"><input type="checkbox" id="setCatchup" /> 错过时间后补跑最近一次</label>
           </div>
           <div class="hint" id="setSchedNext"></div>
+          <label class="check-row" id="reminderRow" hidden><input type="checkbox" id="setRefreshReminders" /> 平台到达刷新时间时提醒我</label>
+          <div class="hint" id="reminderHint" hidden>仅在桌面托盘运行时通知，不会发起查询或领取。</div>
         </div>
         <div class="form-section">
           <div class="section-title">通知</div>
@@ -368,6 +373,14 @@
           </div>
           <div class="hint" id="setExportMsg"></div>
         </div>
+        <div class="form-section">
+          <div class="version-row">
+            <span id="currentVersion" class="section-title"></span>
+            <button class="btn btn-sm" id="btnCheckUpdates">检查更新</button>
+          </div>
+          <div id="updateInfo" class="hint" role="status" hidden></div>
+          <a id="releaseLink" href="https://github.com/hankeblown/SignPilot/releases/latest" target="_blank" rel="noopener noreferrer" hidden>打开 GitHub 最新发布页 ↗</a>
+        </div>
         <div class="inline-msg" id="setMsg"></div>
       </div>
       <div class="modal-actions">
@@ -378,6 +391,7 @@
   </div>
 
   <div id="toastWrap" class="toast-wrap"></div>
+  <script src="/dashboard.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

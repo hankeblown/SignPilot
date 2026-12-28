@@ -66,6 +66,7 @@ class ApiServer:
             "version": __version__,
             "active": rt.runner.active,
             "demo": rt.demo,
+            "desktop": not rt.demo and rt.notifier.desktop_fn is not None,
             "pending_approval": rt.approvals.pending_summary(),
             "services": rt.state_services(),
             "stats": rep,
@@ -178,8 +179,8 @@ class ApiServer:
                     return self._index()
                 if path == "/style.css":
                     return self._static("style.css", "text/css; charset=utf-8")
-                if path == "/app.js":
-                    return self._static("app.js", "application/javascript; charset=utf-8")
+                if path in ("/app.js", "/dashboard.js"):
+                    return self._static(path[1:], "application/javascript; charset=utf-8")
                 if path == "/favicon.ico":
                     return self._static("favicon.ico", "image/vnd.microsoft.icon")
                 if path == "/api/state":
@@ -229,11 +230,15 @@ class ApiServer:
 
             def _post(self, path, body):
                 rt = srv.runtime
+                if path == "/api/updates/check":
+                    from ..app.updates import check_for_updates
+                    return self._json(200, check_for_updates(__version__))
                 if path == "/api/claim":
                     ids = body.get("ids")
                     # API 通道不接受 confirm 布尔值；人类确认只能通过桌面弹窗的 6 位确认码（approval_code）
                     res = rt.runner.run(ids=ids, action="claim",
                                         dry_run=bool(body.get("dry_run", False)),
+                                        pending_only=body.get("pending_only") is True,
                                         channel="api",
                                         approval_id=str(body.get("approval_id") or ""),
                                         approval_token=str(body.get("approval_token") or ""),
@@ -302,10 +307,7 @@ class ApiServer:
                     value = str(body.get("value") or "")
                     if not key or not value:
                         return self._json(400, {"ok": False, "message": "key 与 value 均不能为空"})
-                    rt.vault.set(key, value)
-                    for cap in rt.registry.list():
-                        if key in cap.secrets:
-                            rt.runner.board.forget(cap.id)
+                    rt.save_service_secrets({key: value})
                     rt.ledger.audit("user", "vault.set", key, "ok", "已更新密钥（不记录值）")
                     return self._json(200, {"ok": True})
                 if path == "/api/consent/revoke":
@@ -315,6 +317,8 @@ class ApiServer:
                     return self._json(200, {"ok": True, "revoked": removed})
                 if path == "/api/config":
                     patch = dict(body or {})
+                    if "refresh_reminders" in patch and type(patch["refresh_reminders"]) is not bool:
+                        return self._json(400, {"ok": False, "message": "刷新提醒必须是开关值"})
                     hook = patch.pop("webhook_url", None)
                     if hook is not None:
                         hook_s = str(hook).strip()
@@ -393,7 +397,7 @@ class ApiServer:
                             return self._json(400, {"ok": False, "message": "AI 结果已过期（超过 10 分钟），请重新生成"})
                         manifest, secrets_map = sess["manifest"], sess["secrets"]
                         if secrets_map:
-                            rt.vault.set_many(secrets_map)
+                            rt.save_service_secrets(secrets_map)
                         saved = rt.registry.save_user(manifest)
                         rt.ledger.audit("user", "capability.ai_build", saved.id, "ok", sess.get("source", "ai"))
                         return self._json(200, {
@@ -465,7 +469,7 @@ class ApiServer:
                         )
                     except ValueError as exc:
                         return self._json(400, {"ok": False, "message": str(exc)})
-                    rt.vault.set_many(built["secrets"])
+                    rt.save_service_secrets(built["secrets"])
                     saved = rt.registry.save_user(built["manifest"])
                     rt.ledger.audit("user", "capability.import_curl", saved.id, "ok", f"{len(built['secrets'])} secrets")
                     return self._json(200, {

@@ -244,7 +244,7 @@ class LedgerService:
             ids = [r[0] for r in conn.execute("SELECT DISTINCT service_id FROM runs")]
         return self.daily_receipts(dict.fromkeys(ids))[0]
 
-    def daily_receipts(self, dates: dict):
+    def daily_receipts(self, dates: dict, period_starts=None):
         """Use event time, not import order. Repeats and later errors cannot erase a receipt."""
         latest, proofs = {}, {}
         with self.storage.connect() as conn:
@@ -264,6 +264,17 @@ class LedgerService:
                     ).fetchone()
                     if proof:
                         proofs[sid] = dict(proof)
+                    elif period_starts and sid in period_starts:
+                        # A late retry can be newer than yesterday's proof. Hold
+                        # the offer until refresh, never credit the amount twice.
+                        start = period_starts[sid]
+                        if start.date().isoformat() < day and row["ts"] >= start.strftime("%Y-%m-%d %H:%M:%S"):
+                            previous = conn.execute(
+                                "SELECT 1 FROM runs WHERE service_id=? AND action='claim' AND date=? AND ts>=? "
+                                "AND (status='UNAVAILABLE' OR (verified=1 AND status IN ('CLAIMED','ALREADY','DONE'))) "
+                                "LIMIT 1", (sid, start.date().isoformat(), start.strftime("%Y-%m-%d %H:%M:%S"))
+                            ).fetchone()
+                            latest[sid]["pending_refresh"] = bool(previous)
         return latest, proofs
 
     # ---------- 报告 ----------

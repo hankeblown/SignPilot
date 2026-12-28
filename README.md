@@ -7,7 +7,7 @@
   <a href="#"><img alt="Zero runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-10b981"></a>
   <a href="#mcp-server"><img alt="MCP Native" src="https://img.shields.io/badge/MCP-native-0f172a"></a>
   <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/License-MIT-yellow"></a>
-  <a href="#测试与质量"><img alt="Tests" src="https://img.shields.io/badge/offline%20tests-197-10b981"></a>
+  <a href="#测试与质量"><img alt="Tests" src="https://img.shields.io/badge/offline%20tests-226-10b981"></a>
   <a href="https://github.com/hankeblown/SignPilot/releases/latest"><img alt="Latest Release" src="https://img.shields.io/github/v/release/hankeblown/SignPilot"></a>
 </p>
 
@@ -27,7 +27,7 @@
 
 > **定位说明**：SignPilot 2.x 是**面向开发者的实验性工具，不面向普通用户**。它专注解决“同时使用多个 AI 工具时，每日免费积分/额度分散、容易漏领，又不想把 Cookie 交给第三方”的问题；使用它需要能运行命令行、理解授权范围与能力配置。它不是通用签到脚本市场，也不提供多账号刷分。
 >
-> 当前版本 **v2.6.1** · [Windows 下载与校验值](https://github.com/hankeblown/SignPilot/releases/tag/v2.6.1) · [更新记录](CHANGELOG.md)
+> 当前版本 **v2.6.2** · [Windows 下载与校验值](https://github.com/hankeblown/SignPilot/releases/tag/v2.6.2) · [更新记录](CHANGELOG.md)
 
 ---
 
@@ -47,7 +47,7 @@ SignPilot 在你的电脑上做三件事：
 
 ## 真实使用效果
 
-<p align="center"><img src="docs/assets/dashboard.png" alt="SignPilot v2.6.1 简洁首页，两个已启用平台正在等待查询" width="96%" /></p>
+<p align="center"><img src="docs/assets/dashboard.png" alt="SignPilot v2.6.2 简洁首页，两个已启用平台正在等待查询" width="96%" /></p>
 <p align="center"><sub><a href="docs/assets/dashboard-dark.png">深色主题</a> · <a href="docs/assets/dashboard-mobile.png">窄屏界面</a> · <a href="docs/assets/dashboard-advanced.png">高级模式</a> · <a href="docs/assets/daily-board.png">模拟到账</a></sub></p>
 
 > 首页截图来自 Windows 版的独立测试目录，未连接真实账户。运行 `SignPilot.exe demo --open` 可查看两笔模拟奖励，合计 25 分。只有积分站提供余额。模拟数据**不计入真实账本**。
@@ -58,8 +58,8 @@ SignPilot 在你的电脑上做三件事：
 
 | 平台 | 能做什么 | 授权与风险 | 验证状态（截至 2026-12-28） |
 |---|---|---|---|
-| **Trae CN** | 读取本机登录态，每日签到积分，支持状态查询与二次核验 | 中风险：每次领取都需桌面弹窗 6 位确认码 | 代码与离线测试通过；尚未用真实账户复测 |
-| **Qoder CN** | 本机活动状态和领取。适配器参考每天 10:00（UTC+8），以平台实际活动为准 | 中风险，每次确认 | 已验证模拟响应中的活动匹配与金额处理，尚未用真实账户复测 |
+| **Trae CN** | 读取本机登录态，每日签到积分，支持状态查询与二次核验 | 中风险：每次领取都需桌面弹窗 6 位确认码 | 支持活动状态查询，线上领取仍需验证 |
+| **Qoder CN** | 本机活动状态和领取。适配器参考每天 10:00（UTC+8），以平台实际活动为准 | 中风险，每次确认 | 模拟响应覆盖活动匹配和金额核验，线上领取仍需验证 |
 | **WorkBuddy** | 原每日签到适配器 | 高风险：已禁用（旧实现会动态执行外部脚本） | 已禁用；请改用网页配方或登录小窗口 |
 | **任意 HTTP 平台** | cURL 导入、网址自动检测、登录小窗口；可接入云端托管 | 按你声明的权限与风险执行 | 自行添加，取决于目标站点当前接口 |
 | **Demo 积分站 / 阅读站** | 模拟余额、缺失余额、接口变更和重复领取 | 仅在本机模拟，独立数据目录 | 离线测试覆盖 |
@@ -99,7 +99,10 @@ python -m signpilot demo --open
 
 ### 看板上的操作范围
 
-- **「刷新状态」**只查询当前列表中支持查询的平台。查询结果最多保留 5 分钟，过期后可重新查询。打开看板和切换筛选不会自动请求平台。
+- **「扫描本机」**仅在本机识别客户端。登录后点「查询已安装平台」，或在首页选择「刷新状态」。打开看板和切换筛选不会请求平台。
+- **「待跟进」**列出暂不可领、登录过期和需要核验的平台。余额最多在内存保留 5 分钟，已领状态按平台刷新时间保留，重启后仍有效。只读查询不计入到账金额。
+- **刷新提醒**默认关闭。在桌面版设置开启后，托盘会在配方声明的刷新时间附近发送本地通知。提醒不会触发领取。
+- **检查更新**只在点击设置中的按钮时访问 GitHub 发布页。发现新版本后可手动下载，升级前先退出系统托盘中的旧版。
 - **「领取待办」**只处理当前列表中符合条件的平台。已完成、未核验或需要处理登录问题的平台会被跳过。没有待办时，按钮自动收起。行内「领取」只操作一个平台。
 - **展开平台**可查看余额、上次领取、上次查询和「参与领取」开关。点击「最近记录」可查看最近五条非重复记录。切到「高级」可查看完整回执、配方和授权信息。
 - **「下次定时任务」**按电脑当地时间显示。平台刷新时间来自配方设定，按平台时区显示，不能替代定时计划。只有已授权的低风险项目可以无人值守执行。
@@ -158,7 +161,7 @@ SignPilot 的界面聚焦在 AI 工具每日奖励，但底层是一套可复用
 | 特性 | 说明 |
 |---|---|
 | **桌面应用体验** | 双击 `SignPilot.exe`：无黑窗、独立 Edge 窗口（无地址栏）、系统托盘常驻、关窗不退出、单实例唤醒；后台定时与开机自启 |
-| **扫描本机 AI 工具** | 一键识别已安装的 AI 客户端与编程扩展（WorkBuddy / Trae / Qoder / CodeBuddy / Cursor / Windsurf / Kiro / VS Code / Claude Code / Cline 等）；内置平台只读查询今日状态并可领取，其余可跳转网址检测 |
+| **扫描本机 AI 工具** | 一键识别已安装的 AI 客户端与编程扩展（WorkBuddy / Trae / Qoder / CodeBuddy / Cursor / Windsurf / Kiro / VS Code / Claude Code / Cline 等）；经用户点击后查询内置平台状态并可单独领取，其余可跳转网址检测 |
 | **内置本机适配器** | Trae CN、Qoder CN（中风险，每次领取都需确认码）读取本机登录态、不填 Cookie、自动二次核验；WorkBuddy（高风险，已禁用） |
 | **定时与云端托管** | 多时间点定时 + 错过补跑；GitHub Actions 每日北京时间 08:10 自动领取（仅允许 `risk: low` 且已有有效 consent 的能力，中高风险一律拒绝）；`SECRETS_JSON` 自动注入 Secret；失败自动创建/追加去重 Issue 告警 |
 | **云端账本回传与同步** | Actions 输出 `cloud-ledger/latest.json` 快照 + artifact；桌面端 `import-ledger` 或后台定时拉取，幂等合并进本地账本与哈希链；未通过 `cloud.ledger_key` HMAC 验签的账本按未验签降级（真实到账清零） |
@@ -467,7 +470,7 @@ signpilot heal demo_station --apply    # 人工确认后应用
 **明确的边界与已知限制**
 
 - 本项目只用于自动化**你本人账号**的合法操作；不提供多账号刷分、验证码绕过、批量并发等能力。请遵守目标平台的服务条款。
-- 内置平台验证状态见顶部表格：Trae CN / Qoder CN 为代码声明支持，截至 2026-12-28 尚未用真实账户复测；WorkBuddy 已禁用。
+- 内置平台验证状态见顶部表格：Trae CN / Qoder CN 为代码声明支持，截至 2026-12-28 尚未复测真实账户的线上领取；WorkBuddy 已禁用。
 - “能力沙箱”是**策略级能力沙箱（非 OS 级隔离）**：只有白名单 / ACL / 断言 / 审计，不是操作系统级沙箱或进程隔离；开启 `command` / `python` 本地能力意味着信任本机代码。
 - 人工确认码仅以 SHA-256 保存在进程内存，明文只经桌面原生弹窗展示；确认后/重启即失效；不写入 HTML、日志、审计、URL、通知、SQLite 任何列或 `session.json`。API / MCP 的 `confirm` 布尔值、CLI `--yes` 不再具有授权效果；`cloud` 通道只允许 `risk: low` 且已有有效 consent 的能力。
 - **同用户权限的恶意进程**仍可通过截屏 / OCR 读取桌面弹窗中的 6 位确认码，或直接篡改同用户下的本地文件；确认码机制防的是远程/无 GUI 的 AI 与程序化签发，不是同用户本机进程隔离。
@@ -530,7 +533,7 @@ signpilot-v2/
 │   ├── runtime.py            # 依赖装配
 │   ├── settings.py
 │   └── yamlutil.py           # 零依赖 YAML 子集解析/序列化
-├── tests/                    # 197 个离线测试
+├── tests/                    # 219 项 Python 测试和 7 项 JavaScript 测试
 ├── examples/capabilities/    # 能力示例
 ├── my_recipes/               # 云端共享配方目录（上传到 GitHub 后由 Actions 执行）
 ├── cloud-ledger/             # 云端账本快照（Actions 自动提交，桌面端可导入合并）
@@ -548,7 +551,8 @@ signpilot-v2/
 ### 测试与质量
 
 ```bash
-python -m unittest discover -s tests -v     # 197 个测试，全离线
+python -m unittest discover -s tests -v     # 219 项 Python 测试，全离线
+node --test tests/dashboard.test.cjs       # 7 项页面逻辑测试，使用 Node.js 18+
 python scripts/check_examples.py            # 校验示例能力与安全 lint
 ```
 
@@ -575,10 +579,10 @@ python scripts/check_examples.py            # 校验示例能力与安全 lint
 - [x] 可信执行引擎（Manifest 权限、Vault、6 位确认码、严格断言、二次核验、哈希链账本）
 - [x] 内置 AI 工具每日奖励：Trae CN / Qoder CN（中风险，每次确认）；WorkBuddy 已禁用
 - [x] 桌面壳、定时、开机自启、通知、云端托管、MCP Server
-- [x] 演示数据隔离、脱敏诊断包、197 项离线测试
+- [x] 演示数据隔离、脱敏诊断包、226 项离线测试
 - [x] **统一额度看板**支持今日进度、状态筛选、回执、刷新时间和 HTTP 配方明确映射的余额。
-- [ ] 用真实账户验证内置适配器，在平台提供可靠余额接口后接入。
-- [ ] **刷新提醒与失败重试**：免费额度刷新提醒、领取失败分类与重试
+- [ ] 用真实账户持续验证线上领取，在平台提供可靠余额接口后接入。
+- [x] 按刷新周期保留已领状态，提供本地刷新提醒、分类处理建议与手动版本检查。
 - [ ] **订阅与成本**：订阅到期提醒、月度成本统计、额度消耗趋势与性价比分析
 - [ ] **工具推荐**：根据剩余额度/可用性推荐可用工具（本地规则优先）
 - [ ] 扩展更多 AI 工具适配器（需真实账号调研 + 回放契约测试）
