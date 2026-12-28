@@ -103,8 +103,8 @@
     const d = state.data;
     if (!d) return;
     const rep = d.stats || {};
-    $("verBadge").textContent = "v" + (d.version || "2.5.0");
-    if ($("aboutVer")) $("aboutVer").textContent = "SignPilot v" + (d.version || "2.5.0");
+    $("verBadge").textContent = "v" + (d.version || "2.5.1");
+    if ($("aboutVer")) $("aboutVer").textContent = "SignPilot v" + (d.version || "2.5.1");
     $("todayReal").textContent = "+" + (rep.today_real || 0);
     $("totalReal").textContent = "+" + (rep.total_real || 0);
     $("streak").textContent = (rep.streak_days || 0) + " 天";
@@ -377,7 +377,7 @@
   async function runDemo() {
     if (state.busy) return;
     setBusy(true);
-    toast("正在运行演示：失败 → 自愈 → 领取 → 幂等 → 账本…");
+    toast("正在运行模拟演示（数据写入隔离目录，不计入真实账本）…");
     try {
       const r = await api("/api/demo/run", {});
       if (!r.ok) { toast(r.message || "演示失败", true); return; }
@@ -398,7 +398,7 @@
         }
         return '<div class="scope"><div class="scope-title">' + esc(step.title) + "</div>" + inner + "</div>";
       }).join("");
-      openFormModal("试用演示完成", r.summary || "", html, "知道了", async () => closeModal());
+      openFormModal("试用演示完成（模拟数据，不计入真实账本）", r.summary || "", html, "知道了", async () => closeModal());
       await refresh();
     } catch (e) {
       toast(e.message, true);

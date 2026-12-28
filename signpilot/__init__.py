@@ -4,6 +4,6 @@
 入口：MCP Server / CLI / 本地 Web 控制台。
 """
 
-__version__ = "2.5.0"
+__version__ = "2.5.1"
 APP_NAME = "SignPilot"
 TAGLINE = "让 AI 助手安全地替你执行真实账户动作，并留下可验证的证据。"

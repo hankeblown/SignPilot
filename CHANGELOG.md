@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.5.1] - 2026-12-28
+
+> 修复 Codex 评审指出的两个产品级缺陷：MCP/CLI 独立进程授权断点、演示数据污染真实收益统计；测试总数 155（全部离线通过）。
+
+### 修复
+- **独立 MCP / CLI 授权流程可用**：`signpilot mcp` 的 `serve()` 与 CLI `run` 在 Runtime 未注入审批器时自动挂载 `infra/native_dialog.show_approval_code` 原生 6 位确认码弹窗，独立进程首次 `claim` 能真正展示确认码；长驻 MCP 进程内由人类告知 AI 确认码后带 `approval_code` 重试即可完成授权。CLI `run` 在交互终端（非 `--json`、非 dry-run、`stdin.isatty()`）弹窗后同一进程提示输入确认码并重试，解决跨进程无法验证内存 pending 的问题；非交互环境仍以退出码 3 返回 `needs_confirmation`。
+- **诚实提示 `prompt_shown`**：`ApprovalService.request` 记录并返回 `prompt_shown`（仅 prompter 实际展示后为 true），`RunService` 透传；MCP `next_step` / `approval_hint` / CLI 输出根据 `prompt_shown` 分支——无 GUI 或无头环境不再谎称“桌面已弹出确认窗口”，而是提示当前进程无法弹窗、需在本机交互终端运行 `signpilot run` 或使用桌面控制台。
+- **演示环境完全隔离**：`signpilot demo` 写入 `<home>/demo`，控制台「试用演示」写入 `<home>/demo-sandbox`（每次重建）；真实账本、收益报告、平台列表、自愈统计与审计均不再被模拟数据污染；`/api/demo/run` 不再向真实账本写 `demo.run` 审计。界面按钮、toast 与结果弹窗明确标注“模拟数据，不计入真实账本”。
+
+### 测试
+- 新增 `tests/test_interfaces.py`：独立 MCP `serve` 自动挂载原生确认码弹窗并完成两次调用流程；无 GUI 时 `prompt_shown=false` 且 `next_step` 不声称已弹窗。
+- 新增 `tests/test_approval_channel.py`：CLI 交互终端弹窗后输入确认码同进程重试成功。
+- 更新 CLI Demo 与 `/api/demo/run` 测试：验证真实账本 `today_real=0`、`chain.count=0`、`heal.applied=0`，隔离目录内演示账本完整且哈希链通过。测试总数 155。
+
 ## [2.5.0] - 2026-12-28
 
 > 安全整改版本：按 v2.4.0 技术审计结论完成 P0/P1/P2 全部整改项；测试总数 152（全部离线通过）。
