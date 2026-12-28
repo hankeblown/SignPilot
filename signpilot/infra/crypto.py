@@ -5,9 +5,8 @@ import hmac
 import json
 import os
 import secrets
-from ctypes import wintypes
-
 from ..core.errors import VaultError
+from ..core.wincompat import wintypes
 
 
 class _BLOB(ctypes.Structure):

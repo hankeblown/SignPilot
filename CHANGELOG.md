@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.3.1] - 2026-12-28
+
+### CI / 跨平台修复
+- **内置 YAML 解析器修复**：支持流式集合中的未加引号标量（如 `[GET, POST]`、`{ http_in: [200], field: code, equals: 0, strict: true }`）。此前无 PyYAML 环境（CI / 精简 Python）会把这些值解析成字符串，导致示例校验与手工 YAML 配方失败。
+- **Linux/macOS 导入修复**：新增 `core/wincompat.py`，在非 Windows 平台提供 `ctypes.wintypes` / `WINFUNCTYPE` 兼容替身，修复 Ubuntu 下导入 `crypto` / `tray` / `desktop` 时的 ImportError。
+- **CI 矩阵**：Ubuntu 最新镜像不再提供 Python 3.9，矩阵调整为 3.10 / 3.12；Release 工作流测试步骤补充 `PYTHONUTF8=1`，避免 Windows runner 控制台编码问题。
+- 新增 YAML 内置解析器回归测试（含示例文件与 dump→parse 往返）与 wincompat 导入测试；测试增至 103 个（在 Python 3.9 与无 PyYAML 的 Python 3.12 下均通过）。
+
 ## [2.3.0] - 2026-12-28
 
 ### 让差异化可被 60 秒看见（P0）

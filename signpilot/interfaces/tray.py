@@ -1,7 +1,8 @@
 """纯 ctypes Windows 系统托盘图标（无第三方依赖）：支持左键双击打开主界面，右键菜单（立即领取/打开界面/退出）。"""
 import ctypes
 import threading
-from ctypes import wintypes
+
+from ..core.wincompat import WINFUNCTYPE, wintypes
 
 WM_APP = 0x8000
 WM_TRAY = WM_APP + 42
@@ -73,7 +74,7 @@ class NOTIFYICONDATAW(ctypes.Structure):
     ]
 
 
-WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+WNDPROC = WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
 
 
 class TrayIcon:

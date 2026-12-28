@@ -7,7 +7,7 @@
   <a href="#"><img alt="Zero runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-10b981"></a>
   <a href="#-mcp-server"><img alt="MCP Native" src="https://img.shields.io/badge/MCP-native-0f172a"></a>
   <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/License-MIT-yellow"></a>
-  <a href="#-测试与质量"><img alt="Tests" src="https://img.shields.io/badge/tests-101%20passing-10b981"></a>
+  <a href="#-测试与质量"><img alt="Tests" src="https://img.shields.io/badge/tests-103%20passing-10b981"></a>
 </p>
 
 <p align="center">
@@ -460,7 +460,7 @@ signpilot-v2/
 │   ├── runtime.py            # 依赖装配
 │   ├── settings.py
 │   └── yamlutil.py           # 零依赖 YAML 子集解析/序列化
-├── tests/                    # 101 个离线测试
+├── tests/                    # 103 个离线测试
 ├── examples/capabilities/    # 能力示例
 ├── my_recipes/               # 云端共享配方目录（上传到 GitHub 后由 Actions 执行）
 ├── cloud-ledger/             # 云端账本快照（Actions 自动提交，桌面端可导入合并）
@@ -478,7 +478,7 @@ signpilot-v2/
 ## 测试与质量
 
 ```bash
-python -m unittest discover -s tests -v     # 101 个测试，全离线
+python -m unittest discover -s tests -v     # 103 个测试，全离线
 python scripts/check_examples.py            # 校验示例能力与安全 lint
 ```
 
@@ -493,7 +493,7 @@ python scripts/check_examples.py            # 校验示例能力与安全 lint
 - **AI 助手与回传**：AI 配方生成（模拟 OpenAI 接口、明文敏感头拒绝、runtime 强制 http、cURL 密钥映射、预览/应用一次性 token）；领完自动退出判定；云端账本导入幂等与哈希链校验；`--ledger-out` 导出；`/api/ledger/import`。
 - **演示、安全与加固**：试用演示全链路与安全演示 6 类拦截；价值换算/回本率/到期天数；云端账本自动拉取幂等；`doctor --bundle` 脱敏校验；加密 KAT（PBKDF2 + HMAC-SHA256 keystream + Encrypt-then-MAC）与篡改/错误口令向量；curl / manifest 模糊测试；录制回放契约测试（ReplayServer）。
 - **接口**：MCP 握手 / 工具列表 / 工具调用 / stdio 子进程；本地 API 的令牌、Host、Origin 校验，领取确认流、自愈接口、授权撤销、设置更新；CLI Demo 与 `--json`。
-- **兼容性**：Windows 使用 DPAPI、其他平台使用 HMAC 回退；CI 在 Ubuntu 与 Windows、Python 3.9 / 3.12 上运行。
+- **兼容性**：Windows 使用 DPAPI、其他平台使用 HMAC 回退；CI 在 Ubuntu 与 Windows、Python 3.10 / 3.12 上运行。
 
 ---
 

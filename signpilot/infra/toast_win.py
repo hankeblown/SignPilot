@@ -8,7 +8,8 @@
 import ctypes
 import os
 import threading
-from ctypes import wintypes
+
+from ..core.wincompat import WINFUNCTYPE, wintypes
 
 WS_POPUP = 0x80000000
 WS_CHILD = 0x40000000
@@ -24,7 +25,7 @@ WM_ERASEBKGND = 0x0014
 SS_LEFT = 0x0000
 SS_LEFTNOWORDWRAP = 0x000C
 
-WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+WNDPROC = WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
 
 _u32 = ctypes.windll.user32 if os.name == "nt" else None
 _g32 = ctypes.windll.gdi32 if os.name == "nt" else None

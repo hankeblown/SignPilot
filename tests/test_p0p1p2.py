@@ -338,5 +338,68 @@ class TestContractReplay(RuntimeCase):
             replay.stop()
 
 
+class TestYamlBuiltin(unittest.TestCase):
+    def test_builtin_parser_flow_collections_and_example(self):
+        from signpilot import yamlutil
+        raw = yamlutil.parse_text("""schema: signpilot.capability/v1
+id: flow_demo
+name: Flow Demo
+runtime: http
+permissions:
+  network:
+    hosts: [api.example.com]
+    methods: [GET, POST]
+  secrets: [flow_demo.cookie]
+request:
+  method: POST
+  url: https://api.example.com/sign
+  headers:
+    Cookie: "{{vault.flow_demo.cookie}}"
+assert:
+  success: { http_in: [200], field: code, equals: 0, strict: true }
+  already: { field: code, equals: 40001 }
+  already_text: [已签到, already]
+""")
+        self.assertEqual(raw["permissions"]["network"]["hosts"], ["api.example.com"])
+        self.assertEqual(raw["permissions"]["network"]["methods"], ["GET", "POST"])
+        self.assertEqual(raw["assert"]["success"]["http_in"], [200])
+        self.assertEqual(raw["assert"]["success"]["equals"], 0)
+        self.assertIs(raw["assert"]["success"]["strict"], True)
+        self.assertEqual(raw["assert"]["already"]["equals"], 40001)
+        self.assertEqual(raw["assert"]["already_text"], ["已签到", "already"])
+        self.assertEqual(validate_manifest(raw), [])
+
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        ex = os.path.join(root, "examples", "capabilities", "example_http.yaml")
+        with open(ex, encoding="utf-8") as fh:
+            raw2 = yamlutil.parse_text(fh.read())
+        self.assertEqual(validate_manifest(raw2), [])
+        self.assertEqual(raw2["permissions"]["network"]["hosts"], ["api.example.com"])
+
+        manifest = {k: raw[k] for k in ("schema", "id", "name", "runtime", "permissions", "request", "assert")}
+        rt = yamlutil.parse_text(yamlutil.dump_yaml(manifest))
+        self.assertEqual(rt["permissions"]["network"]["methods"], ["GET", "POST"])
+        self.assertEqual(rt["assert"]["success"]["field"], "code")
+
+        flow = yamlutil.parse_text('a: {b: [1, 2], c: "x,y", d: true, e: {f: [x, y]}}\n')
+        self.assertEqual(flow["a"]["b"], [1, 2])
+        self.assertEqual(flow["a"]["c"], "x,y")
+        self.assertIs(flow["a"]["d"], True)
+        self.assertEqual(flow["a"]["e"]["f"], ["x", "y"])
+
+
+class TestWinCompat(unittest.TestCase):
+    def test_windows_compat_layer_importable(self):
+        from signpilot.core.wincompat import WINFUNCTYPE, wintypes
+        self.assertTrue(hasattr(wintypes, "DWORD"))
+        self.assertTrue(hasattr(wintypes, "HWND"))
+        self.assertTrue(callable(WINFUNCTYPE))
+        import signpilot.builtin.crypto  # noqa: F401
+        import signpilot.infra.crypto  # noqa: F401
+        import signpilot.infra.toast_win  # noqa: F401
+        import signpilot.interfaces.desktop  # noqa: F401
+        import signpilot.interfaces.tray  # noqa: F401
+
+
 if __name__ == "__main__":
     unittest.main()

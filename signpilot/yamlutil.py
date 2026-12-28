@@ -68,7 +68,99 @@ def _preprocess_block_scalars(raw_lines):
     return out
 
 
-def _scalar(v: str):
+def _split_flow(inner: str):
+    """按顶层逗号切分流式集合内容，尊重引号与嵌套括号。"""
+    parts, buf = [], []
+    depth = 0
+    in_s = in_d = esc = False
+    for ch in inner:
+        if esc:
+            buf.append(ch)
+            esc = False
+            continue
+        if ch == "\\" and in_d:
+            buf.append(ch)
+            esc = True
+            continue
+        if ch == "'" and not in_d:
+            in_s = not in_s
+        elif ch == '"' and not in_s:
+            in_d = not in_d
+        if not in_s and not in_d:
+            if ch in "[{":
+                depth += 1
+            elif ch in "]}":
+                depth -= 1
+            elif ch == "," and depth == 0:
+                parts.append("".join(buf).strip())
+                buf = []
+                continue
+        buf.append(ch)
+    tail = "".join(buf).strip()
+    if tail:
+        parts.append(tail)
+    return [p for p in parts if p != ""]
+
+
+def _split_flow_kv(part: str):
+    """切分流式 mapping 的 key: value（冒号后不要求空格）。"""
+    in_s = in_d = esc = False
+    depth = 0
+    for i, ch in enumerate(part):
+        if esc:
+            esc = False
+            continue
+        if ch == "\\" and in_d:
+            esc = True
+            continue
+        if ch == "'" and not in_d:
+            in_s = not in_s
+        elif ch == '"' and not in_s:
+            in_d = not in_d
+        if not in_s and not in_d:
+            if ch in "[{":
+                depth += 1
+            elif ch in "]}":
+                depth -= 1
+            elif ch == ":" and depth == 0:
+                return part[:i].strip(), part[i + 1:].strip()
+    return None, None
+
+
+def _parse_flow(s: str):
+    """解析 YAML 流式集合：[a, b] / {k: v, k2: [1, 2]}（支持未加引号的标量）。"""
+    s = s.strip()
+    if s.startswith("[") and s.endswith("]"):
+        inner = s[1:-1].strip()
+        if not inner:
+            return []
+        return [_parse_flow_item(x) for x in _split_flow(inner)]
+    if s.startswith("{") and s.endswith("}"):
+        inner = s[1:-1].strip()
+        if not inner:
+            return {}
+        out = {}
+        for part in _split_flow(inner):
+            k, v = _split_flow_kv(part)
+            if k is None:
+                continue
+            key = _scalar(k, allow_flow=False)
+            out[str(key)] = _parse_flow_item(v) if v != "" else None
+        return out
+    return _scalar(s, allow_flow=False)
+
+
+def _parse_flow_item(s: str):
+    s = s.strip()
+    if s.startswith(("[", "{")) and s.endswith(("]", "}")):
+        try:
+            return _parse_flow(s)
+        except Exception:
+            return s
+    return _scalar(s, allow_flow=False)
+
+
+def _scalar(v: str, allow_flow: bool = True):
     v = v.strip()
     if v == "":
         return None
@@ -90,11 +182,16 @@ def _scalar(v: str):
         return int(v)
     if re.fullmatch(r"-?\d+\.\d+", v):
         return float(v)
-    if v.startswith("{") or v.startswith("["):
+    if allow_flow and v.startswith(("{", "[")):
         try:
             return json.loads(v)
         except Exception:
             pass
+        if v.endswith(("}", "]")):
+            try:
+                return _parse_flow(v)
+            except Exception:
+                pass
     return v
 
 
