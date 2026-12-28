@@ -407,6 +407,20 @@ class TestApprovalCodeControls(RuntimeCase):
             self.assertFalse(data.get("results"))
             self.assertNotIn("token", data)
 
+    def test_claim_ids_none_pending_ids_are_actual_enabled_list(self):
+        raw2 = build_demo_manifest(self.platform.base_url)
+        raw2["id"] = "demo_extra"
+        raw2["name"] = "Demo 额外站"
+        self.rt.registry.save_user(raw2)
+        res = self.rt.runner.run(action="claim")
+        self.assertTrue(res["needs_confirmation"])
+        pending = self.rt.approvals._pending
+        enabled = {c.id for c in self.rt.registry.list() if c.enabled}
+        self.assertEqual(set(pending["ids"]), enabled)
+        self.assertNotIn("*", pending["ids"])
+        self.assertNotIn("all", pending["ids"])
+        self.assertLessEqual(pending["ttl"], 60.0)
+
     def test_http_approval_issue_endpoint_removed(self):
         from helpers import http_post
         from signpilot.interfaces.http_api import ApiServer
