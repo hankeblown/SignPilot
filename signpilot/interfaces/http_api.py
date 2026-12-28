@@ -375,7 +375,7 @@ class ApiServer:
                         res = run_live_demo(rt)
                     except Exception as exc:
                         return self._json(500, {"ok": False, "message": f"演示失败：{str(exc)[:160]}"})
-                    rt.ledger.audit("user", "demo.run", "demo", "ok", "live demo")
+                    # 演示数据完全写入隔离目录，不写入真实账本/审计
                     return self._json(200, res)
                 if path == "/api/security/demo":
                     from ..app.security_demo import run_security_demo

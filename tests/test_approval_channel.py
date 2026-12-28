@@ -406,6 +406,32 @@ class TestApprovalCodeControls(RuntimeCase):
             self.assertTrue(data["needs_confirmation"])
             self.assertFalse(data.get("results"))
             self.assertNotIn("token", data)
+            if "--cloud" in extra:
+                self.assertIn("云端仅允许", data.get("approval_hint", ""))
+            else:
+                self.assertFalse(data.get("prompt_shown"))
+                self.assertIn("无法弹出图形确认窗口", data.get("approval_hint", ""))
+
+    def test_cli_interactive_prompts_code_and_succeeds(self):
+        from argparse import Namespace
+        from unittest import mock
+        from signpilot.interfaces import cli
+        captured = {}
+
+        def fake_show(info, code):
+            captured["code"] = code
+            return True
+
+        args = Namespace(home=self.tmp, recipe_dir=None, ids=DEMO_ID, dry_run=False,
+                         yes=False, approval_code="", cloud=False, json=False, ledger_out="")
+        with mock.patch("signpilot.infra.native_dialog.show_approval_code", side_effect=fake_show), \
+                mock.patch("builtins.input", side_effect=lambda prompt="": captured["code"]), \
+                mock.patch("sys.stdin") as fake_stdin:
+            fake_stdin.isatty.return_value = True
+            rc = cli.cmd_run(args)
+        self.assertEqual(rc, 0)
+        self.assertRegex(captured.get("code") or "", r"^\d{6}$")
+        self.assertEqual(len(self.rt.ledger.recent(10)), 1)
 
     def test_claim_ids_none_pending_ids_are_actual_enabled_list(self):
         raw2 = build_demo_manifest(self.platform.base_url)

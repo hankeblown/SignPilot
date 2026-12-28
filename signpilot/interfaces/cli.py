@@ -54,7 +54,8 @@ def _print_results(res: dict):
             print(f"  - {s['name']}（{s['service']}）：访问 {', '.join(s['hosts'])}，使用 {', '.join(s['secrets']) or '无密钥'}")
         if res.get("approval_id"):
             print(f"授权请求：{res['approval_id']}（{res.get('expires_in', 60)} 秒内有效）")
-        print("请查看桌面弹窗中的 6 位确认码，由人类输入后带 --approval-code 重试；AI 不能自行确认。")
+        if res.get("prompt_shown"):
+            print("请查看桌面弹窗中的 6 位确认码，由人类输入后带 --approval-code 重试；AI 不能自行确认。")
         if res.get("approval_hint"):
             print(res["approval_hint"])
     summary = res.get("summary")
@@ -365,8 +366,22 @@ def cmd_run(args):
     if cloud:
         _import_cloud_consents(rt)
     channel = "cloud" if cloud else ("cli-auto" if args.yes else "cli")
+    # 独立 CLI 进程同样能弹出原生确认码窗口；人类可在同一交互终端输入确认码后继续
+    if getattr(rt, "approvals", None) is not None and rt.approvals.prompter is None:
+        from ..infra.native_dialog import show_approval_code
+        rt.approvals.prompter = show_approval_code
     res = rt.runner.run(ids=ids, action="claim", dry_run=args.dry_run, channel=channel,
                         approval_code=str(getattr(args, "approval_code", "") or ""))
+    if (not args.json and not args.dry_run and res.get("needs_confirmation")
+            and res.get("prompt_shown") and res.get("approval_id")
+            and sys.stdin is not None and sys.stdin.isatty()):
+        try:
+            code = input("请输入桌面弹窗中的 6 位确认码（直接回车取消）：").strip()
+        except (EOFError, KeyboardInterrupt):
+            code = ""
+        if re.match(r"^\d{6}$", code):
+            res = rt.runner.run(ids=ids, action="claim", dry_run=args.dry_run,
+                                channel=channel, approval_code=code)
     out_path = getattr(args, "ledger_out", "") or os.environ.get("SIGNPILOT_LEDGER_OUT") or ""
     if out_path and not args.dry_run:
         try:

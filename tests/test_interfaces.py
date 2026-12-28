@@ -1,5 +1,6 @@
 """接口层测试：MCP 协议、本地 HTTP API 安全校验、CLI 冒烟。"""
 import http.client
+import io
 import json
 import os
 import subprocess
@@ -7,6 +8,7 @@ import sys
 import unittest
 import urllib.error
 import urllib.request
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from helpers import ROOT, RuntimeCase  # noqa: E402
@@ -14,8 +16,9 @@ from helpers import ROOT, RuntimeCase  # noqa: E402
 from signpilot import __version__  # noqa: E402
 from signpilot.infra.demo_platform import DEMO_CREDITS, DEMO_READ_CREDITS, DemoPlatform  # noqa: E402
 from signpilot.interfaces import mcp_server  # noqa: E402
-from signpilot.interfaces.demo import DEMO_ID  # noqa: E402
+from signpilot.interfaces.demo import DEMO_ID, build_demo_manifest  # noqa: E402
 from signpilot.interfaces.http_api import ApiServer  # noqa: E402
+from signpilot.runtime import Runtime  # noqa: E402
 
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -162,6 +165,57 @@ class TestMcp(RuntimeCase):
         self.assertEqual(lines[1]["result"]["tools"][0]["name"], "list_services")
         payload = json.loads(lines[2]["result"]["content"][0]["text"])
         self.assertEqual(payload["results"][0]["status"], "CLAIMED")
+
+    def test_04_standalone_serve_attaches_native_prompt_and_completes_code_flow(self):
+        # 模拟独立 MCP 进程：Runtime 未注入 FakeApprover，serve() 必须自动挂上原生确认码弹窗
+        rt = Runtime(os.path.join(self.tmp, "mcp_standalone"))
+        rt.registry.save_user(build_demo_manifest(self.platform.base_url))
+        rt.vault.set("demo_station.token", "demo-secret-token")
+        captured = {}
+
+        def fake_show(info, code):
+            captured["code"] = code
+            captured["info"] = info
+            return True
+
+        with mock.patch("signpilot.infra.native_dialog.show_approval_code", side_effect=fake_show):
+            out1 = io.StringIO()
+            req1 = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                    "params": {"name": "claim", "arguments": {"service_ids": [DEMO_ID]}}}
+            mcp_server.serve(rt, stdin=io.StringIO(json.dumps(req1) + "\n"), stdout=out1)
+            resp1 = json.loads(out1.getvalue().strip())
+            data1 = json.loads(resp1["result"]["content"][0]["text"])
+            self.assertTrue(data1["needs_confirmation"])
+            self.assertTrue(data1["prompt_shown"])
+            self.assertIn("桌面弹窗已显示", data1["next_step"])
+            self.assertRegex(captured.get("code") or "", r"^\d{6}$")
+
+            # 同一长驻 MCP 进程内，人类把确认码告知 AI 后带 approval_code 重试即可完成
+            out2 = io.StringIO()
+            req2 = {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                    "params": {"name": "claim",
+                               "arguments": {"service_ids": [DEMO_ID], "approval_code": captured["code"]}}}
+            mcp_server.serve(rt, stdin=io.StringIO(json.dumps(req2) + "\n"), stdout=out2)
+            resp2 = json.loads(out2.getvalue().strip())
+            data2 = json.loads(resp2["result"]["content"][0]["text"])
+            self.assertEqual(data2["results"][0]["status"], "CLAIMED")
+            self.assertEqual(data2["results"][0]["amount_real"], DEMO_CREDITS)
+
+    def test_05_no_gui_next_step_does_not_claim_popup_was_shown(self):
+        rt = Runtime(os.path.join(self.tmp, "mcp_nogui"))
+        rt.registry.save_user(build_demo_manifest(self.platform.base_url))
+        rt.vault.set("demo_station.token", "demo-secret-token")
+        with mock.patch.dict(os.environ, {"SIGNPILOT_TEST_NO_GUI": "1"}):
+            out = io.StringIO()
+            req = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                   "params": {"name": "claim", "arguments": {"service_ids": [DEMO_ID]}}}
+            mcp_server.serve(rt, stdin=io.StringIO(json.dumps(req) + "\n"), stdout=out)
+            resp = json.loads(out.getvalue().strip())
+            data = json.loads(resp["result"]["content"][0]["text"])
+            self.assertTrue(data["needs_confirmation"])
+            self.assertFalse(data["prompt_shown"])
+            self.assertIn("无法显示图形确认窗口", data["next_step"])
+            self.assertNotIn("已弹出桌面确认窗口", data["next_step"])
 
 
 class TestHttpApi(RuntimeCase):
@@ -336,22 +390,33 @@ class TestCli(RuntimeCase):
         self.assertIn("账本哈希链：通过", proc.stdout)
         self.assertIn("CLAIMED", proc.stdout)
         self.assertIn("ALREADY", proc.stdout)
+        # 演示数据写入隔离目录：真实账本与真实平台列表不被污染
         rep = subprocess.run(
             [sys.executable, "-m", "signpilot", "--home", self.tmp, "report", "--json"],
             capture_output=True, text=True, timeout=30, cwd=ROOT,
         )
         self.assertEqual(rep.returncode, 0, rep.stderr)
         data = json.loads(rep.stdout)
-        self.assertEqual(data["total_real"], DEMO_CREDITS + DEMO_READ_CREDITS)
-        self.assertTrue(data["chain"]["ok"])
-        # capability list / ledger verify
+        self.assertEqual(data["total_real"], 0)
+        self.assertEqual(data["chain"]["count"], 0)
+        demo_home = os.path.join(self.tmp, "demo")
+        self.assertTrue(os.path.isdir(demo_home))
+        rep2 = subprocess.run(
+            [sys.executable, "-m", "signpilot", "--home", demo_home, "report", "--json"],
+            capture_output=True, text=True, timeout=30, cwd=ROOT,
+        )
+        self.assertEqual(rep2.returncode, 0, rep2.stderr)
+        data2 = json.loads(rep2.stdout)
+        self.assertEqual(data2["total_real"], DEMO_CREDITS + DEMO_READ_CREDITS)
+        self.assertTrue(data2["chain"]["ok"])
+        # capability list / ledger verify（演示隔离目录）
         lst = subprocess.run(
-            [sys.executable, "-m", "signpilot", "--home", self.tmp, "capability", "list"],
+            [sys.executable, "-m", "signpilot", "--home", demo_home, "capability", "list"],
             capture_output=True, text=True, timeout=30, cwd=ROOT,
         )
         self.assertIn("demo_station", lst.stdout)
         ver = subprocess.run(
-            [sys.executable, "-m", "signpilot", "--home", self.tmp, "ledger", "--verify"],
+            [sys.executable, "-m", "signpilot", "--home", demo_home, "ledger", "--verify"],
             capture_output=True, text=True, timeout=30, cwd=ROOT,
         )
         self.assertEqual(ver.returncode, 0)

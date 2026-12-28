@@ -484,6 +484,7 @@ class RunService:
                     approval_meta = {
                         "approval_id": req.get("approval_id"),
                         "expires_in": req.get("expires_in"),
+                        "prompt_shown": bool(req.get("prompt_shown")),
                     }
                     self.ledger.audit("user", "approval.requested", ",".join(need_ids)[:120], "pending",
                                       f"channel={channel} expires_in={req.get('expires_in')}")
@@ -546,10 +547,15 @@ class RunService:
                 payload["message"] = "需要用户确认授权后才能执行"
                 if channel == "cloud":
                     payload["approval_hint"] = "云端仅允许 risk: low 且已有有效 consent 的能力；中高风险请在本机桌面端确认。"
+                elif payload.get("prompt_shown"):
+                    payload["approval_hint"] = (
+                        "桌面弹窗已显示 6 位确认码，请人类读出确认码告诉你，"
+                        "再带 approval_code 重试。AI 不能自行确认。"
+                    )
                 else:
                     payload["approval_hint"] = (
-                        "已请求人工授权：桌面弹窗会显示 6 位确认码，请人类把确认码告诉你，"
-                        "再带 approval_code 重试。AI 不能自行确认。"
+                        "当前进程无法弹出图形确认窗口：请在有桌面的本机终端交互运行 `signpilot run`，"
+                        "或在桌面应用/控制台完成确认；确认码不会通过 API/MCP 返回。"
                     )
             return payload
         finally:

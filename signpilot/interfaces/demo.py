@@ -1,4 +1,10 @@
-"""一键 Demo：启动本地演示平台，完整演示 失败 → 自愈 → 领取 → 幂等 → 账本 的闭环。"""
+"""一键 Demo：启动本地演示平台，完整演示 失败 → 自愈 → 领取 → 幂等 → 账本 的闭环。
+
+演示环境与正式环境完全隔离：演示能力、演示密钥、演示账本都写入 <home>/demo（CLI）
+或 <home>/demo-sandbox（控制台试用演示），不会进入真实收益统计。
+"""
+import os
+import shutil
 import time
 
 from ..infra.demo_platform import DEMO_CREDITS, DEMO_READ_CREDITS, DEMO_TOKEN, DemoPlatform
@@ -128,39 +134,55 @@ def _approved_run(runtime, **kwargs):
         runtime.approvals.prompter = old
 
 
+def _isolated_runtime(runtime, subdir: str):
+    """创建隔离的演示 Runtime（数据写入 <home>/<subdir>，每次演示前清空）。"""
+    from ..runtime import Runtime
+    demo_home = os.path.join(runtime.home, subdir)
+    shutil.rmtree(demo_home, ignore_errors=True)
+    return Runtime(demo_home)
+
+
 def run_live_demo(runtime) -> dict:
-    """在运行中的 Runtime 里启动演示平台并执行完整闭环（供控制台「试用演示」调用）。"""
+    """在隔离的演示目录中启动演示平台并执行完整闭环（供控制台「试用演示」调用）。
+
+    演示数据只写入 <home>/demo-sandbox，不会进入真实账本、真实平台列表或真实收益统计。
+    """
     platform = getattr(runtime, "_demo_platform", None)
     if platform is None:
         platform = DemoPlatform().start()
         runtime._demo_platform = platform
     platform.set_legacy(False)
-    seed_demo(runtime, platform)
+    demo_rt = _isolated_runtime(runtime, "demo-sandbox")
+    seed_demo(demo_rt, platform)
     steps = []
 
-    r1 = _approved_run(runtime, ids=[DEMO_ID, READER_ID], action="claim")
+    r1 = _approved_run(demo_rt, ids=[DEMO_ID, READER_ID], action="claim")
     steps.append({"title": "旧能力领取（模拟平台改版，积分站失败）", "results": r1.get("results") or []})
 
-    h = runtime.compiler.heal(DEMO_ID, apply=True)
+    h = demo_rt.compiler.heal(DEMO_ID, apply=True)
     steps.append({
         "title": "自愈编译器探测新接口并应用候选修复",
         "ok": bool(h.get("ok")), "message": h.get("message", ""), "diff": h.get("diff") or [],
     })
 
-    r2 = _approved_run(runtime, ids=[DEMO_ID, READER_ID], action="claim")
+    r2 = _approved_run(demo_rt, ids=[DEMO_ID, READER_ID], action="claim")
     steps.append({"title": "修复后再次领取（二次核验）", "results": r2.get("results") or []})
 
-    r3 = _approved_run(runtime, ids=[DEMO_ID, READER_ID], action="claim")
+    r3 = _approved_run(demo_rt, ids=[DEMO_ID, READER_ID], action="claim")
     steps.append({"title": "再次领取（幂等去重，不重复计收益）", "results": r3.get("results") or []})
 
-    rep = runtime.ledger.report(days=30)
+    rep = demo_rt.ledger.report(days=30)
     chain = rep.get("chain") or {}
     steps.append({
         "title": "账本校验",
         "chain": chain, "today_real": rep.get("today_real"), "total_real": rep.get("total_real"),
     })
-    summary = f"今日真实到账 +{rep.get('today_real', 0)} · 账本哈希链：{'通过' if chain.get('ok') else '异常'}（{chain.get('count', 0)} 条回执）"
-    return {"ok": True, "steps": steps, "platform": platform.base_url, "summary": summary}
+    summary = (
+        f"（模拟演示数据，不计入真实账本）今日演示到账 +{rep.get('today_real', 0)} · "
+        f"演示账本哈希链：{'通过' if chain.get('ok') else '异常'}（{chain.get('count', 0)} 条回执）"
+    )
+    return {"ok": True, "steps": steps, "platform": platform.base_url, "summary": summary,
+            "isolated": True, "demo_home": demo_rt.home}
 
 
 def _print_results(res: dict):
@@ -175,13 +197,15 @@ def run_demo(runtime, serve: bool = False, open_browser: bool = False, port: int
     srv = None
     try:
         platform.set_legacy(False)  # 模拟平台已经升级：旧接口返回 404
-        seed_demo(runtime, platform)
+        demo_rt = _isolated_runtime(runtime, "demo")
+        seed_demo(demo_rt, platform)
+        runtime = demo_rt
 
         print("=" * 68)
         print("SignPilot 2.0 · 一键演示：失败 → 自愈 → 领取 → 幂等 → 账本")
         print("=" * 68)
         print(f"[准备] 演示平台：{platform.base_url}（旧接口已下线，新版接口为 /api/v2/*）")
-        print(f"[准备] 数据目录：{runtime.home}")
+        print(f"[准备] 演示隔离目录：{runtime.home}（模拟数据不计入真实账本）")
 
         print("\n[1/5] 用旧能力领取（Demo 积分站预期失败：接口已变更；阅读站正常成功）")
         r1 = _approved_run(runtime, ids=[DEMO_ID, READER_ID], action="claim")

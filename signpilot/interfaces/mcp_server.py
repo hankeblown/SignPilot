@@ -128,10 +128,17 @@ def call_tool(runtime, name: str, args: dict) -> dict:
             approval_code=str(args.get("approval_code") or ""),
         )
         if res.get("needs_confirmation"):
-            res["next_step"] = (
-                "已弹出桌面确认窗口，请人类把 6 位确认码告诉你，再带 approval_code 重试。"
-                "AI 不能自行确认。"
-            )
+            if res.get("prompt_shown"):
+                res["next_step"] = (
+                    "桌面弹窗已显示 6 位确认码，请人类把确认码告诉你，再带 approval_code 重试。"
+                    "AI 不能自行确认。"
+                )
+            else:
+                res["next_step"] = (
+                    "当前进程无法显示图形确认窗口（无 GUI 或已禁用弹窗）。"
+                    "请在有桌面的本机终端交互运行 `signpilot run`，或在桌面应用/控制台完成确认；"
+                    "确认码不会通过 API/MCP 返回，AI 不能自行确认。"
+                )
         return res
     if name == "vault_status":
         return _tool_vault_status(runtime)
@@ -189,6 +196,14 @@ def dispatch(runtime, req: dict):
 def serve(runtime, stdin=None, stdout=None):
     stdin = stdin or sys.stdin
     stdout = stdout or sys.stdout
+    # 独立 MCP 进程（stdio 长驻）也必须在首次/中高风险领取时展示 6 位确认码弹窗：
+    # 确认码只展示给人类，AI 仍必须由人类告知确认码后带 approval_code 重试。
+    if getattr(runtime, "approvals", None) is not None and runtime.approvals.prompter is None:
+        try:
+            from ..infra.native_dialog import show_approval_code
+            runtime.approvals.prompter = show_approval_code
+        except Exception:
+            pass
     for line in stdin:
         line = line.strip()
         if not line:

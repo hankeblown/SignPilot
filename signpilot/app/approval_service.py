@@ -63,6 +63,7 @@ class ApprovalService:
                     "ok": True, "approval_id": p["approval_id"],
                     "expires_in": max(1, int(p["exp"] - now)), "reused": True,
                     "services": list(p["ids"]),
+                    "prompt_shown": bool(p.get("prompt_shown")),
                 }
             approval_id = secrets.token_hex(12)
             code = "%06d" % secrets.randbelow(1_000_000)
@@ -89,13 +90,17 @@ class ApprovalService:
             "ttl": int(ttl_f),
             "channel": str(channel or ""),
         }
+        shown = False
         if callable(prompter):
             try:
-                prompter(info, code)
+                shown = bool(prompter(info, code))
             except Exception:
-                pass
+                shown = False
+        with self._lock:
+            if self._pending is entry:
+                entry["prompt_shown"] = shown
         return {"ok": True, "approval_id": approval_id, "expires_in": int(ttl_f),
-                "reused": False, "services": list(id_list)}
+                "reused": False, "services": list(id_list), "prompt_shown": shown}
 
     # ---------- 确认码换一次性 token ----------
     def _confirm_locked(self, approval_id: str, code: str, now: float) -> str:
