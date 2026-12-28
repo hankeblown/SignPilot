@@ -1,0 +1,425 @@
+"""SignPilot 命令行入口。"""
+import argparse
+import json
+import os
+import sys
+import time
+
+from .. import __version__
+from ..core.errors import SignPilotError
+from ..core.manifest import load_capability_file
+from ..runtime import Runtime
+from .. import yamlutil
+
+
+def _print_json(obj):
+    print(json.dumps(obj, ensure_ascii=False, indent=2))
+
+
+def _print_results(res: dict):
+    for item in res.get("results") or []:
+        amt = f" · 真实 +{item['amount_real']}" if item.get("amount_real") else ""
+        est = f" · 估算 {item['amount_estimated']}" if item.get("amount_estimated") else ""
+        print(f"[{item['status']:<10}] {item['name']}：{item['message']}{amt}{est}")
+    if res.get("needs_confirmation"):
+        print("\n以下能力需要授权确认（首次运行或高风险）：")
+        for s in res["needs_confirmation"]:
+            print(f"  - {s['name']}（{s['service']}）：访问 {', '.join(s['hosts'])}，使用 {', '.join(s['secrets']) or '无密钥'}")
+        print("确认后请加 --yes 重新运行。")
+    summary = res.get("summary")
+    if summary:
+        print(f"汇总：{summary}")
+
+
+def _exit_code(res: dict) -> int:
+    if res.get("needs_confirmation") and not res.get("results"):
+        return 3
+    if any(r.get("status") == "FAILED" for r in res.get("results") or []):
+        return 1
+    return 0
+
+
+# ---------------- 子命令 ----------------
+def cmd_init(args):
+    rt = Runtime(args.home or None)
+    print(f"数据目录已就绪：{rt.home}")
+    print("  - capabilities/  能力 manifest")
+    print("  - vault.bin      加密保险箱")
+    print("  - history.db     回执账本")
+    print("  - settings.json  非敏感设置")
+    return 0
+
+
+def cmd_doctor(args):
+    rt = Runtime(args.home or None)
+    caps = rt.registry.list()
+    report = rt.ledger.report(30)
+    print(f"SignPilot {__version__}")
+    print(f"home: {rt.home}")
+    print(f"capabilities: {len(caps)} 个（registry errors: {len(rt.registry.errors())}）")
+    for fn, err in rt.registry.errors().items():
+        print(f"  [损坏] {fn}: {err}")
+    print(f"vault keys: {len(rt.vault.status())} 个")
+    print(f"ledger receipts: {report['chain']['count']} 条，哈希链：{'通过' if report['chain']['ok'] else '异常'}")
+    print(f"settings: {json.dumps(rt.settings.load(), ensure_ascii=False)}")
+    return 0
+
+
+def cmd_capability(args):
+    rt = Runtime(args.home or None)
+    sub = args.cap_cmd or "list"
+    if sub == "list":
+        caps = rt.registry.list()
+        if not caps:
+            print("还没有能力。运行 `signpilot demo` 或 `signpilot import-curl` 添加一个。")
+            return 0
+        print(f"{'ID':<24}{'名称':<20}{'信任':<10}{'风险':<8}{'启用':<6}缺少密钥")
+        for c in caps:
+            missing = [k for k in c.secrets if not rt.vault.has(k)]
+            print(f"{c.id:<24}{c.name:<20}{c.trust:<10}{c.risk:<8}{'是' if c.enabled else '否':<6}{','.join(missing) or '-'}")
+        for fn, err in rt.registry.errors().items():
+            print(f"[损坏] {fn}: {err}")
+        return 0
+    if sub == "show":
+        cap = rt.registry.get(args.id)
+        if cap is None:
+            print(f"能力不存在：{args.id}", file=sys.stderr)
+            return 2
+        print(yamlutil.dump_yaml(cap.raw))
+        return 0
+    if sub in ("validate", "lint"):
+        try:
+            cap = load_capability_file(args.file)
+        except SignPilotError as exc:
+            print(f"[FAIL] {exc}")
+            return 1
+        if sub == "validate":
+            print(f"[OK] {cap.id} manifest 合法")
+            return 0
+        issues = rt.registry.lint(cap)
+        if not issues:
+            print(f"[OK] {cap.id} 未发现问题")
+            return 0
+        for i in issues:
+            print(i)
+        return 0 if not any(i.startswith("[明文密钥]") or i.startswith("[越权引用]") for i in issues) else 1
+    if sub == "add":
+        try:
+            cap = load_capability_file(args.file)
+            saved = rt.registry.save_user(cap.raw)
+            rt.ledger.audit("user", "capability.add", saved.id, "ok", args.file)
+            print(f"已添加能力：{saved.id}（{saved.name}）")
+            return 0
+        except Exception as exc:
+            print(f"添加失败：{exc}", file=sys.stderr)
+            return 1
+    if sub == "remove":
+        ok = rt.registry.remove_user(args.id)
+        if ok:
+            rt.ledger.audit("user", "capability.remove", args.id, "ok", "")
+        print("已删除" if ok else "未找到该用户能力")
+        return 0 if ok else 2
+    return 2
+
+
+def cmd_vault(args):
+    rt = Runtime(args.home or None)
+    sub = args.vault_cmd or "status"
+    if sub == "set":
+        value = args.value
+        if value is None:
+            value = sys.stdin.readline().rstrip("\n") if not sys.stdin.isatty() else input(f"输入 {args.key} 的值（不回显请用管道）：")
+        if not value:
+            print("值不能为空", file=sys.stderr)
+            return 1
+        rt.vault.set(args.key, value)
+        rt.ledger.audit("user", "vault.set", args.key, "ok", "")
+        print(f"已保存密钥：{args.key}（状态：{'已配置' if rt.vault.has(args.key) else '未配置'}）")
+        return 0
+    if sub == "rm":
+        print("已删除" if rt.vault.delete(args.key) else "未找到")
+        return 0
+    st = rt.vault.status()
+    if not st:
+        print("保险箱为空")
+    for k, v in st.items():
+        print(f"{'✓' if v else '·'} {k}")
+    return 0
+
+
+def cmd_run(args):
+    rt = Runtime(args.home or None)
+    ids = [x.strip() for x in (args.ids or "").split(",") if x.strip()] or None
+    res = rt.runner.run(ids=ids, action="claim", dry_run=args.dry_run, confirm=args.yes)
+    if args.json:
+        _print_json(res)
+    elif res.get("dry_run"):
+        print("Dry-run 计划：")
+        for s in res.get("plan") or []:
+            print(f"  - {s['name']}（{s['service']}）risk={s['risk']} hosts={s['hosts']} secrets={s['secrets']}")
+        _print_results(res)
+    else:
+        _print_results(res)
+        note = res.get("notification") or {}
+        if note.get("sent"):
+            print(f"通知：{note.get('title')}")
+    return _exit_code(res)
+
+
+def cmd_status(args):
+    rt = Runtime(args.home or None)
+    ids = [x.strip() for x in (args.ids or "").split(",") if x.strip()] or None
+    res = rt.runner.run(ids=ids, action="status")
+    if args.json:
+        _print_json(res)
+    else:
+        _print_results(res)
+    return 0 if res.get("ok") else 1
+
+
+def cmd_ledger(args):
+    rt = Runtime(args.home or None)
+    if args.verify:
+        v = rt.ledger.verify_chain()
+        _print_json(v)
+        return 0 if v["ok"] else 1
+    rows = rt.ledger.recent(args.limit)
+    if args.json:
+        _print_json({"ok": True, "rows": rows})
+        return 0
+    if not rows:
+        print("账本为空")
+        return 0
+    print(f"{'时间':<20}{'服务':<16}{'状态':<12}{'真实':<6}{'估算':<6}说明")
+    for r in rows:
+        print(f"{r['ts']:<20}{r['service_id']:<16}{r['status']:<12}{r['amount_real']:<6}{r['amount_estimated']:<6}{r['message']}")
+    return 0
+
+
+def cmd_report(args):
+    rt = Runtime(args.home or None)
+    rep = rt.ledger.report(days=args.days)
+    if args.json:
+        _print_json(rep)
+        return 0
+    print(f"价值报告（近 {rep['days']} 天）")
+    print(f"  今日真实到账：+{rep['today_real']}（估算 {rep['today_estimated']}）")
+    print(f"  区间真实到账：+{rep['period_real']}（估算 {rep['period_estimated']}）")
+    print(f"  累计真实到账：+{rep['total_real']}")
+    print(f"  成功 {rep['success_count']} 次 / 失败 {rep['failure_count']} 次 · 成功率 {rep['success_rate']}%")
+    print(f"  连续 {rep['streak_days']} 天 · 活跃 {rep['active_days']} 天 · 节省约 {rep['minutes_saved']} 分钟")
+    print(f"  账本哈希链：{'通过' if rep['chain']['ok'] else '异常'}（{rep['chain']['count']} 条）")
+    for b in rep["by_service"]:
+        print(f"  - {b['name']}：真实 +{b['real']} / 估算 {b['estimated']} · 最近 {b['last_status']}")
+    return 0
+
+
+def cmd_heal(args):
+    rt = Runtime(args.home or None)
+    res = rt.compiler.heal(args.id, apply=args.apply)
+    if args.json:
+        _print_json(res)
+        return 0 if res.get("ok") else 1
+    if not res.get("ok"):
+        print("自愈失败：", res.get("message"))
+        return 1
+    print(f"候选修复（dry-run：{res['dry_run']['message']}）")
+    for d in res.get("diff") or []:
+        print(f"  {d['field']}: {d['old']}  ->  {d['new']}")
+    print(res.get("message"))
+    return 0
+
+
+def cmd_import_curl(args):
+    from ..app.import_service import build_manifest_from_curl
+    rt = Runtime(args.home or None)
+    raw = args.curl or ""
+    if not raw:
+        if args.source and args.source != "-":
+            with open(args.source, encoding="utf-8") as fh:
+                raw = fh.read()
+        else:
+            raw = sys.stdin.read()
+    try:
+        built = build_manifest_from_curl(raw, cid=args.id or "", name=args.name or "", category=args.category or "积分")
+    except Exception as exc:
+        print(f"导入失败：{exc}", file=sys.stderr)
+        return 1
+    rt.vault.set_many(built["secrets"])
+    saved = rt.registry.save_user(built["manifest"])
+    rt.ledger.audit("user", "capability.import_curl", saved.id, "ok", f"{len(built['secrets'])} secrets")
+    print(f"已导入能力：{saved.id}（{saved.name}），密钥已存入保险箱：{', '.join(built['secrets'].keys()) or '无'}")
+    for w in built["warnings"]:
+        print("  [提醒]", w)
+    for issue in rt.registry.lint(saved):
+        print("  [lint]", issue)
+    print(f"下一步：signpilot run --ids {saved.id} --dry-run")
+    return 0
+
+
+def cmd_mcp(args):
+    from .mcp_server import serve
+    rt = Runtime(args.home or None)
+    serve(rt)
+    return 0
+
+
+def cmd_serve(args):
+    from .http_api import ApiServer
+    rt = Runtime(args.home or None)
+    srv = ApiServer(rt, port=args.port)
+    srv.start()
+    print(f"SignPilot 控制台：{srv.url}")
+    print("按 Ctrl+C 结束。")
+    if args.open:
+        try:
+            import webbrowser
+            webbrowser.open(srv.url)
+        except Exception:
+            pass
+    try:
+        while True:
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        print("\n已停止。")
+    finally:
+        srv.stop()
+    return 0
+
+
+def cmd_demo(args):
+    from .demo import run_demo
+    rt = Runtime(args.home or None)
+    return run_demo(rt, serve=not args.no_serve, open_browser=args.open, port=args.port)
+
+
+def cmd_config(args):
+    rt = Runtime(args.home or None)
+    if args.set:
+        updates = {}
+        for pair in args.set:
+            if "=" not in pair:
+                print(f"格式应为 key=value：{pair}", file=sys.stderr)
+                return 1
+            k, v = pair.split("=", 1)
+            if v.lower() in ("true", "false"):
+                v = v.lower() == "true"
+            elif v.isdigit():
+                v = int(v)
+            updates[k.strip()] = v
+        cfg = rt.settings.update(updates)
+        print(json.dumps(cfg, ensure_ascii=False, indent=2))
+        return 0
+    print(json.dumps(rt.settings.load(), ensure_ascii=False, indent=2))
+    return 0
+
+
+# ---------------- 解析器 ----------------
+def build_parser():
+    p = argparse.ArgumentParser(
+        prog="signpilot",
+        description="SignPilot 2.0 · 本地优先的个人代理行动层（MCP / CLI / Web）",
+    )
+    p.add_argument("--home", default="", help="数据目录（默认 ~/.signpilot 或 SIGNPILOT_HOME）")
+    p.add_argument("--version", action="version", version=f"SignPilot {__version__}")
+    sub = p.add_subparsers(dest="cmd")
+
+    sub.add_parser("init", help="初始化数据目录")
+    sub.add_parser("doctor", help="自检：能力、保险箱、账本与设置")
+
+    cap = sub.add_parser("capability", help="能力管理：list/show/validate/lint/add/remove")
+    csub = cap.add_subparsers(dest="cap_cmd")
+    csub.add_parser("list")
+    s = csub.add_parser("show"); s.add_argument("id")
+    s = csub.add_parser("validate"); s.add_argument("file")
+    s = csub.add_parser("lint"); s.add_argument("file")
+    s = csub.add_parser("add"); s.add_argument("file")
+    s = csub.add_parser("remove"); s.add_argument("id")
+
+    vault = sub.add_parser("vault", help="保险箱：set/status/rm")
+    vsub = vault.add_subparsers(dest="vault_cmd")
+    s = vsub.add_parser("set"); s.add_argument("key"); s.add_argument("value", nargs="?")
+    s = vsub.add_parser("rm"); s.add_argument("key")
+    vsub.add_parser("status")
+
+    s = sub.add_parser("run", help="领取（--yes 表示确认授权）")
+    s.add_argument("--ids", default="", help="只运行指定能力，逗号分隔")
+    s.add_argument("--dry-run", action="store_true")
+    s.add_argument("--yes", "-y", action="store_true", help="确认授权")
+    s.add_argument("--json", action="store_true")
+
+    s = sub.add_parser("status", help="只读查询今日状态（不写账本）")
+    s.add_argument("--ids", default="")
+    s.add_argument("--json", action="store_true")
+
+    s = sub.add_parser("ledger", help="查看回执账本 / 校验哈希链")
+    s.add_argument("--limit", type=int, default=30)
+    s.add_argument("--json", action="store_true")
+    s.add_argument("--verify", action="store_true")
+
+    s = sub.add_parser("report", help="价值报告")
+    s.add_argument("--days", type=int, default=30)
+    s.add_argument("--json", action="store_true")
+
+    s = sub.add_parser("heal", help="自愈：探测新接口并生成候选修复")
+    s.add_argument("id")
+    s.add_argument("--apply", action="store_true", help="确认应用候选修复")
+    s.add_argument("--json", action="store_true")
+
+    s = sub.add_parser("import-curl", help="从 cURL 导入能力（密钥自动入保险箱）")
+    s.add_argument("source", nargs="?", default="-", help="cURL 文本文件路径，或 - 表示标准输入")
+    s.add_argument("--curl", default="", help="直接传入 cURL 文本")
+    s.add_argument("--id", default="")
+    s.add_argument("--name", default="")
+    s.add_argument("--category", default="积分")
+
+    sub.add_parser("mcp", help="以 MCP Server 方式运行（stdio）")
+
+    s = sub.add_parser("serve", help="启动本地 Web 控制台")
+    s.add_argument("--port", type=int, default=0)
+    s.add_argument("--open", action="store_true")
+
+    s = sub.add_parser("demo", help="一键演示：失败 → 自愈 → 领取 → 幂等 → 账本")
+    s.add_argument("--no-serve", action="store_true", help="不启动 Web 控制台")
+    s.add_argument("--open", action="store_true", help="自动打开浏览器")
+    s.add_argument("--port", type=int, default=0)
+
+    s = sub.add_parser("config", help="查看或更新设置")
+    s.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
+    return p
+
+
+def main(argv=None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not args.cmd:
+        parser.print_help()
+        return 0
+    handlers = {
+        "init": cmd_init,
+        "doctor": cmd_doctor,
+        "capability": cmd_capability,
+        "vault": cmd_vault,
+        "run": cmd_run,
+        "status": cmd_status,
+        "ledger": cmd_ledger,
+        "report": cmd_report,
+        "heal": cmd_heal,
+        "import-curl": cmd_import_curl,
+        "mcp": cmd_mcp,
+        "serve": cmd_serve,
+        "demo": cmd_demo,
+        "config": cmd_config,
+    }
+    fn = handlers.get(args.cmd)
+    if fn is None:
+        parser.print_help()
+        return 2
+    try:
+        return int(fn(args) or 0)
+    except SignPilotError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("\n已取消。", file=sys.stderr)
+        return 130

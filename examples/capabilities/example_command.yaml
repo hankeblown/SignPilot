@@ -1,0 +1,14 @@
+schema: signpilot.capability/v1
+id: example_local_command
+name: 示例本地命令
+description: 仅本地、需显式开启 allow_local_code；子进程不继承环境变量、不注入密钥
+category: 工具
+trust: local
+version: 1.0.0
+runtime: command
+risk: medium
+enabled: false
+
+permissions: {}
+
+command: python -c "print('hello from signpilot')"

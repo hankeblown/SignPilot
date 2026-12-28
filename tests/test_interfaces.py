@@ -1,0 +1,275 @@
+"""接口层测试：MCP 协议、本地 HTTP API 安全校验、CLI 冒烟。"""
+import json
+import os
+import subprocess
+import sys
+import unittest
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from helpers import ROOT, RuntimeCase  # noqa: E402
+
+from signpilot import __version__  # noqa: E402
+from signpilot.infra.demo_platform import DEMO_CREDITS, DEMO_READ_CREDITS, DemoPlatform  # noqa: E402
+from signpilot.interfaces import mcp_server  # noqa: E402
+from signpilot.interfaces.demo import DEMO_ID  # noqa: E402
+from signpilot.interfaces.http_api import ApiServer  # noqa: E402
+
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def http_get(url, headers=None):
+    req = urllib.request.Request(url, headers=headers or {})
+    try:
+        with _OPENER.open(req, timeout=10) as r:
+            return r.status, r.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read().decode("utf-8", "replace")
+
+
+def http_post(url, payload, headers=None):
+    data = json.dumps(payload).encode("utf-8")
+    hdrs = {"Content-Type": "application/json"}
+    hdrs.update(headers or {})
+    req = urllib.request.Request(url, data=data, headers=hdrs, method="POST")
+    try:
+        with _OPENER.open(req, timeout=30) as r:
+            return r.status, r.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read().decode("utf-8", "replace")
+
+
+class TestMcp(RuntimeCase):
+    def setUp(self):
+        super().setUp()
+        self.platform = DemoPlatform().start()
+
+    def tearDown(self):
+        self.platform.stop()
+        super().tearDown()
+
+    def test_01_dispatch_handshake_and_tools(self):
+        init = mcp_server.dispatch(self.rt, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        self.assertEqual(init["result"]["serverInfo"]["name"], "signpilot")
+        self.assertEqual(init["result"]["serverInfo"]["version"], __version__)
+        self.assertIn("tools", init["result"]["capabilities"])
+        self.assertIsNone(mcp_server.dispatch(self.rt, {"jsonrpc": "2.0", "method": "notifications/initialized"}))
+        tools = mcp_server.dispatch(self.rt, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+        names = [t["name"] for t in tools["result"]["tools"]]
+        self.assertEqual(names, ["list_services", "check_status", "claim", "vault_status", "explain_failure", "report"])
+        err = mcp_server.dispatch(self.rt, {"jsonrpc": "2.0", "id": 3, "method": "nope"})
+        self.assertEqual(err["error"]["code"], -32601)
+
+    def test_02_tool_calls(self):
+        self.add_demo(self.platform)
+        res = mcp_server.dispatch(self.rt, {
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "list_services", "arguments": {}},
+        })
+        data = json.loads(res["result"]["content"][0]["text"])
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["services"][0]["id"], DEMO_ID)
+        self.assertEqual(data["services"][0]["missing_secrets"], [])
+
+        # 首次 claim 需要确认
+        res = mcp_server.dispatch(self.rt, {
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": {"name": "claim", "arguments": {"service_ids": [DEMO_ID]}},
+        })
+        data = json.loads(res["result"]["content"][0]["text"])
+        self.assertTrue(data["needs_confirmation"])
+
+        # 带 confirm=true 执行
+        res = mcp_server.dispatch(self.rt, {
+            "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+            "params": {"name": "claim", "arguments": {"service_ids": [DEMO_ID], "confirm": True}},
+        })
+        data = json.loads(res["result"]["content"][0]["text"])
+        self.assertEqual(data["results"][0]["status"], "CLAIMED")
+        self.assertEqual(data["results"][0]["amount_real"], DEMO_CREDITS)
+
+        # vault_status 只返回布尔
+        res = mcp_server.dispatch(self.rt, {
+            "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+            "params": {"name": "vault_status", "arguments": {}},
+        })
+        data = json.loads(res["result"]["content"][0]["text"])
+        self.assertIs(data["vault"]["demo_station.token"], True)
+        self.assertNotIn("demo-secret-token", json.dumps(data))
+
+        # report
+        res = mcp_server.dispatch(self.rt, {
+            "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+            "params": {"name": "report", "arguments": {"days": 7}},
+        })
+        data = json.loads(res["result"]["content"][0]["text"])
+        self.assertEqual(data["today_real"], DEMO_CREDITS)
+        self.assertTrue(data["chain"]["ok"])
+
+        # explain_failure
+        rows = self.rt.ledger.recent(5)
+        res = mcp_server.dispatch(self.rt, {
+            "jsonrpc": "2.0", "id": 6, "method": "tools/call",
+            "params": {"name": "explain_failure", "arguments": {"run_id": rows[0]["id"]}},
+        })
+        data = json.loads(res["result"]["content"][0]["text"])
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["status"], "CLAIMED")
+
+    def test_03_stdio_subprocess(self):
+        self.add_demo(self.platform)
+        msgs = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+             "params": {"name": "claim", "arguments": {"service_ids": [DEMO_ID], "confirm": True}}},
+        ]
+        proc = subprocess.run(
+            [sys.executable, "-m", "signpilot", "--home", self.tmp, "mcp"],
+            input="\n".join(json.dumps(m) for m in msgs) + "\n",
+            capture_output=True, text=True, timeout=40, cwd=ROOT,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        lines = [json.loads(x) for x in proc.stdout.strip().splitlines() if x.strip()]
+        self.assertEqual(len(lines), 3)  # 通知没有响应
+        self.assertEqual(lines[0]["id"], 1)
+        self.assertEqual(lines[1]["result"]["tools"][0]["name"], "list_services")
+        payload = json.loads(lines[2]["result"]["content"][0]["text"])
+        self.assertEqual(payload["results"][0]["status"], "CLAIMED")
+
+
+class TestHttpApi(RuntimeCase):
+    def setUp(self):
+        super().setUp()
+        self.platform = DemoPlatform().start()
+        self.srv = ApiServer(self.rt)
+        self.srv.start()
+        self.base = f"http://127.0.0.1:{self.srv.port}"
+        self.auth = {"X-SignPilot-Token": self.srv.token}
+
+    def tearDown(self):
+        self.srv.stop()
+        self.platform.stop()
+        super().tearDown()
+
+    def test_01_security_checks(self):
+        code, _ = http_get(self.base + "/api/state")
+        self.assertEqual(code, 403)
+        code, _ = http_get(self.base + "/api/state", headers={"X-SignPilot-Token": "wrong"})
+        self.assertEqual(code, 403)
+        code, _ = http_get(self.base + "/api/state", headers={**self.auth, "Host": "evil.com"})
+        self.assertEqual(code, 403)
+        code, _ = http_get(self.base + "/api/state", headers={**self.auth, "Origin": "http://evil.com"})
+        self.assertEqual(code, 403)
+        code, body = http_get(self.base + "/api/state", headers=self.auth)
+        self.assertEqual(code, 200)
+        self.assertTrue(json.loads(body)["ok"])
+
+    def test_02_index_and_static(self):
+        code, html = http_get(self.base + "/")
+        self.assertEqual(code, 200)
+        self.assertIn("window.__SP_TOKEN__", html)
+        self.assertIn("SignPilot", html)
+        code, js = http_get(self.base + "/app.js")
+        self.assertEqual(code, 200)
+        self.assertIn("api(\"/api/state\")", js)
+        code, css = http_get(self.base + "/style.css")
+        self.assertEqual(code, 200)
+        self.assertIn("--brand", css)
+
+    def test_03_claim_confirm_flow(self):
+        self.add_demo(self.platform)
+        code, body = http_post(self.base + "/api/claim", {"ids": [DEMO_ID]}, self.auth)
+        self.assertEqual(code, 200)
+        res = json.loads(body)
+        self.assertTrue(res["needs_confirmation"])
+        code, body = http_post(self.base + "/api/claim", {"ids": [DEMO_ID], "confirm": True}, self.auth)
+        res = json.loads(body)
+        self.assertEqual(res["results"][0]["status"], "CLAIMED")
+        code, body = http_get(self.base + "/api/state", headers=self.auth)
+        st = json.loads(body)
+        self.assertEqual(st["stats"]["today_real"], DEMO_CREDITS)
+        self.assertEqual(st["services"][0]["last_status"], "CLAIMED")
+        code, body = http_get(self.base + "/api/ledger?limit=10", headers=self.auth)
+        self.assertEqual(len(json.loads(body)["rows"]), 1)
+        code, body = http_get(self.base + "/api/report?days=7", headers=self.auth)
+        self.assertEqual(json.loads(body)["today_real"], DEMO_CREDITS)
+
+    def test_04_heal_endpoint(self):
+        self.platform.set_legacy(False)
+        self.add_demo(self.platform)
+        code, body = http_post(self.base + "/api/claim", {"ids": [DEMO_ID], "confirm": True}, self.auth)
+        self.assertEqual(json.loads(body)["results"][0]["error_code"], "SCHEMA_CHANGED")
+        code, body = http_post(self.base + "/api/heal", {"id": DEMO_ID, "apply": False}, self.auth)
+        h = json.loads(body)
+        self.assertTrue(h["ok"])
+        self.assertFalse(h["applied"])
+        code, body = http_post(self.base + "/api/heal", {"id": DEMO_ID, "apply": True}, self.auth)
+        self.assertTrue(json.loads(body)["applied"])
+        code, body = http_post(self.base + "/api/claim", {"ids": [DEMO_ID], "confirm": True}, self.auth)
+        self.assertEqual(json.loads(body)["results"][0]["status"], "CLAIMED")
+
+    def test_05_toggle_revoke_vault_config(self):
+        self.add_demo(self.platform)
+        code, body = http_post(self.base + "/api/service/toggle", {"id": DEMO_ID, "enabled": False}, self.auth)
+        self.assertTrue(json.loads(body)["ok"])
+        self.assertFalse(self.rt.registry.get(DEMO_ID).enabled)
+        http_post(self.base + "/api/service/toggle", {"id": DEMO_ID, "enabled": True}, self.auth)
+        self.assertTrue(self.rt.registry.get(DEMO_ID).enabled)
+
+        self.rt.ledger.grant_consent(DEMO_ID, {})
+        code, body = http_post(self.base + "/api/consent/revoke", {"id": DEMO_ID}, self.auth)
+        self.assertTrue(json.loads(body)["revoked"])
+        self.assertFalse(self.rt.ledger.has_consent(DEMO_ID))
+
+        code, body = http_post(self.base + "/api/vault/set", {"key": "demo_station.token", "value": "new-token"}, self.auth)
+        self.assertTrue(json.loads(body)["ok"])
+        self.assertEqual(self.rt.vault.get("demo_station.token"), "new-token")
+
+        code, body = http_post(self.base + "/api/config", {"notify_mode": "always", "concurrency": 2}, self.auth)
+        self.assertEqual(json.loads(body)["settings"]["notify_mode"], "always")
+        self.assertEqual(self.rt.settings.get("concurrency"), 2)
+
+    def test_06_unknown_endpoint_and_bad_body(self):
+        code, _ = http_get(self.base + "/api/nope", headers=self.auth)
+        self.assertEqual(code, 404)
+        code, body = http_post(self.base + "/api/vault/set", {"key": "", "value": ""}, self.auth)
+        self.assertEqual(code, 400)
+
+
+class TestCli(RuntimeCase):
+    def test_01_cli_demo_and_report(self):
+        proc = subprocess.run(
+            [sys.executable, "-m", "signpilot", "--home", self.tmp, "demo", "--no-serve"],
+            capture_output=True, text=True, timeout=60, cwd=ROOT,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("账本哈希链：通过", proc.stdout)
+        self.assertIn("CLAIMED", proc.stdout)
+        self.assertIn("ALREADY", proc.stdout)
+        rep = subprocess.run(
+            [sys.executable, "-m", "signpilot", "--home", self.tmp, "report", "--json"],
+            capture_output=True, text=True, timeout=30, cwd=ROOT,
+        )
+        self.assertEqual(rep.returncode, 0, rep.stderr)
+        data = json.loads(rep.stdout)
+        self.assertEqual(data["total_real"], DEMO_CREDITS + DEMO_READ_CREDITS)
+        self.assertTrue(data["chain"]["ok"])
+        # capability list / ledger verify
+        lst = subprocess.run(
+            [sys.executable, "-m", "signpilot", "--home", self.tmp, "capability", "list"],
+            capture_output=True, text=True, timeout=30, cwd=ROOT,
+        )
+        self.assertIn("demo_station", lst.stdout)
+        ver = subprocess.run(
+            [sys.executable, "-m", "signpilot", "--home", self.tmp, "ledger", "--verify"],
+            capture_output=True, text=True, timeout=30, cwd=ROOT,
+        )
+        self.assertEqual(ver.returncode, 0)
+        self.assertTrue(json.loads(ver.stdout)["ok"])
+
+
+if __name__ == "__main__":
+    unittest.main()

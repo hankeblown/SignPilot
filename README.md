@@ -1,0 +1,434 @@
+<p align="center">
+  <img src="docs/assets/hero.svg" alt="SignPilot 2.0 — 个人代理行动层" width="100%" />
+</p>
+
+<p align="center">
+  <a href="https://www.python.org/"><img alt="Python 3.9+" src="https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white"></a>
+  <a href="#"><img alt="Zero runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-10b981"></a>
+  <a href="#-mcp-server"><img alt="MCP Native" src="https://img.shields.io/badge/MCP-native-0f172a"></a>
+  <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/License-MIT-yellow"></a>
+  <a href="#-测试与质量"><img alt="Tests" src="https://img.shields.io/badge/tests-59%20passing-10b981"></a>
+</p>
+
+<p align="center">
+  <b>让 AI 助手安全地替你在真实账户上执行动作，并留下可验证的证据。</b><br/>
+  本地优先 · MCP 原生 · 能力沙箱 · 自愈配方 · 哈希链账本
+</p>
+
+---
+
+## 为什么是 SignPilot 2.0
+
+签到只是“手”的第一个动作。SignPilot 2.0 不再是一个“支持多少平台的签到脚本”，而是 **AI 代理时代的个人行动层（Personal Agent Action Layer）**：
+
+| 旧做法（1.0 / 传统签到脚本） | SignPilot 2.0 |
+|---|---|
+| 桌面窗口是产品本体，人点按钮 | **MCP Server 是第一入口**：Claude / Trae / Cursor 直接调用工具，Web 只是控制台 |
+| Cookie 摊在配置里 / 只做加密存储 | **Vault + 最小权限 ACL**：配方只能读自己声明过的 key，密钥永不出边界 |
+| 配方可以访问任意域名、执行任意命令 | **能力沙箱**：域名/方法白名单、SSRF 防护、禁跨域重定向、危险 runtime 默认禁用 |
+| 平台改版 → 全红 → 等人修 | **自愈编译器**：探测同源新接口 → 生成候选 manifest → dry-run → 人工确认后应用 |
+| HTTP 200 就算成功、积分虚高 | **严格断言 + 二次核验 + 真实/估算拆分**：无断言不记成功，未核验不进真实收益 |
+| 重复运行越加越多 | **幂等键 + 回执哈希链 + HMAC 签名**：同日重复记 `DUPLICATE`，账本可校验 |
+| 必须装 GUI 才能用 | **零第三方运行依赖**：MCP / CLI / Web 共用同一套领域引擎，Python 3.9+ 开箱即用 |
+
+---
+
+## 30 秒看效果
+
+```bash
+git clone https://github.com/hankeblown/SignPilot.git
+cd SignPilot
+python -m signpilot demo --open
+```
+
+`demo` 会在本机启动一个模拟积分平台，并完整演示：**旧接口失败 → 自愈编译 → 领取成功 → 二次核验 → 幂等去重 → 价值报告 → 打开控制台**。不需要任何真实账号或 Cookie。
+
+```text
+[1/5] 用旧能力领取（Demo 积分站预期失败：接口已变更；阅读站正常成功）
+  [FAILED]  Demo 积分站：接口可能已变更（HTTP 404），可运行 signpilot heal demo_station 生成候选修复
+  [CLAIMED] Demo 阅读站：阅读奖励 +5 积分 · 真实 +5
+
+[2/5] 自愈编译器探测新接口并 dry-run（应用候选修复）
+  request.url: http://127.0.0.1:60684/api/claim  ->  http://127.0.0.1:60684/api/v2/claim
+  status_request.url: http://127.0.0.1:60684/api/status  ->  http://127.0.0.1:60684/api/v2/status
+  dry-run：HTTP 200；候选修复已应用（需重新运行领取验证）
+
+[3/5] 应用修复后再次领取（预期成功并二次核验）
+  [ALREADY] Demo 阅读站：今日已签到
+  [CLAIMED] Demo 积分站：签到成功 +20 积分 · 真实 +20
+
+[5/5] 价值报告与账本校验
+  今日真实到账：+25 · 估算：0
+  累计真实到账：+25 · 成功率：66.7% · 连续：1 天
+  账本哈希链：通过（6 条回执）
+```
+
+![SignPilot 控制台](docs/assets/dashboard.png)
+
+<p align="center"><img src="docs/assets/dashboard-dark.png" alt="SignPilot 控制台 · 深色主题" width="86%" /></p>
+
+> 控制台：真实到账 / 估算拆分、能力服务、自愈、回执账本、14 周热力图、价值报告、授权与审计、实时日志。浅色 / 深色主题一键切换。
+
+---
+
+## 核心特性
+
+| 特性 | 说明 |
+|---|---|
+| **MCP Server** | 6 个工具：`list_services` / `check_status` / `claim` / `vault_status` / `explain_failure` / `report`；stdio 协议，零依赖实现 |
+| **能力沙箱** | 每个能力必须声明 `permissions.network.hosts`、`methods`、`secrets`、`side_effects`；越界即拒绝并写审计 |
+| **Vault 保险箱** | Windows 使用 DPAPI；其他平台使用 0600 本机密钥文件 + HMAC-SHA256 加密流 + 完整性校验；支持环境变量注入 |
+| **全链路脱敏** | 日志、错误详情、接口返回统一脱敏，覆盖保险箱文件值、环境变量密钥与 Bearer/JWT/API Key 模式 |
+| **严格断言 DSL** | `all/any/not`、`http_in`、`field + equals/in/contains/truthy/exists`；类型严格比较，拒绝 `True == 1`、`0 == "0"` |
+| **二次核验** | 领取后可选 `verify` 请求；未通过则记 `VERIFY_FAILED`；未配置 `verify` 的金额只进“估算”，不进“真实” |
+| **自愈编译器** | 识别 `SCHEMA_CHANGED`（404/405）→ 探测同源候选状态接口 → 生成候选 manifest → dry-run → 人工确认后落盘 |
+| **证据账本** | SQLite 回执 + 哈希链 + HMAC 签名；幂等键去重；`signpilot ledger --verify` 可校验完整性 |
+| **授权与审计** | 首次运行 / 高风险能力必须确认；授权可随时撤销；策略拒绝、授权、自愈、密钥变更全部留审计 |
+| **本地控制台** | 随机令牌 + Host/Origin 校验 + CSP + 无 CORS；看板、热力图、价值报告、日志、自愈弹窗 |
+| **cURL 导入** | 解析 cURL → 敏感值自动抽进保险箱 → 生成可复核 manifest（带弱断言警告与 lint） |
+| **演示平台** | 内置本地模拟站点，支持 v1 → v2 升级场景，用于 Demo 与端到端测试 |
+
+---
+
+## 架构
+
+![架构图](docs/assets/architecture.svg)
+
+- **接口层**：MCP Server · CLI · 本地 HTTP API · Web 控制台
+- **应用层**：Run / Capability / Compile / Ledger / Import 服务
+- **领域层**：Manifest · 严格断言 · 策略引擎 · 状态与错误分类
+- **基础设施层**：Vault · SQLite · HTTP 客户端 · 通知 · 演示平台
+- **横切面**：策略、审计、脱敏、限流、可观测
+
+一次领取的完整链路：
+
+```
+AI 助手 / CLI / Web
+      │  claim(service_ids, confirm?)
+      ▼
+  MCP / API 网关 ── 授权确认（首次或高风险）
+      │
+      ▼
+  RunService.plan ── 策略校验（hosts / methods / runtime / secrets ACL）
+      │
+      ▼
+  Vault.get_for(cap, key) ── 仅允许 manifest 声明的 key，密钥在执行瞬间注入
+      │
+      ▼
+  HttpClient ── 禁重定向、SSRF 防护、charset 识别、429/5xx 退避重试
+      │
+      ▼
+  严格断言 → 二次核验 → Ledger 回执（哈希链 + 幂等去重）→ 通知策略
+```
+
+更多设计细节见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
+---
+
+## 快速开始
+
+### 环境要求
+
+- Python 3.9+（不需要安装任何第三方包）
+- 可选：`PyYAML`（更复杂 YAML 语法）、`cryptography`
+
+### 运行
+
+```bash
+# 方式 A：直接以模块运行（无需安装）
+python -m signpilot demo --open        # 一键演示并打开控制台
+python -m signpilot serve --open       # 只启动控制台
+python -m signpilot mcp                # 以 MCP Server 运行（stdio）
+
+# 方式 B：安装为命令行工具
+pip install -e .
+signpilot demo --open
+```
+
+数据默认保存在 `~/.signpilot/`，可用 `--home <dir>` 或环境变量 `SIGNPILOT_HOME` 指定。
+
+### 接入 AI 助手（MCP）
+
+Claude Desktop / Trae / Cursor / 其他 MCP 客户端配置示例：
+
+```json
+{
+  "mcpServers": {
+    "signpilot": {
+      "command": "python",
+      "args": ["-m", "signpilot", "mcp"],
+      "env": {
+        "SIGNPILOT_HOME": "C:/Users/you/.signpilot"
+      }
+    }
+  }
+}
+```
+
+安装为命令行后也可以写 `"command": "signpilot", "args": ["mcp"]`。
+
+接入后可以直接对助手说：
+
+> “看看我今天有什么积分没领，帮我领一下。”
+>
+> 助手会先调用 `list_services` → `claim`（返回 `needs_confirmation` 与授权范围）→ 你确认后带 `confirm=true` 再调用 → 最后用 `report` 汇报真实到账。
+
+### 常用 CLI
+
+| 命令 | 作用 |
+|---|---|
+| `signpilot demo --open` | 一键演示 + 打开控制台 |
+| `signpilot serve --open` | 启动本地控制台 |
+| `signpilot mcp` | 启动 MCP Server（stdio） |
+| `signpilot capability list` | 列出能力、信任级别、风险与缺少的密钥 |
+| `signpilot capability validate <file>` / `lint <file>` | 校验 / 安全 lint 一个 manifest |
+| `signpilot vault set <key>` | 把密钥存入保险箱（也支持管道输入） |
+| `signpilot vault status` | 只显示是否已配置，绝不显示明文 |
+| `signpilot run --dry-run` | 只生成计划与授权范围，不产生副作用 |
+| `signpilot run --yes` | 确认授权并执行领取 |
+| `signpilot status` | 只读查询今日状态（不写账本） |
+| `signpilot ledger --verify` | 校验回执哈希链 |
+| `signpilot report --days 30` | 价值报告（真实 / 估算 / 成功率 / Streak） |
+| `signpilot heal <id>` / `heal <id> --apply` | 自愈：生成候选修复 / 确认应用 |
+| `signpilot import-curl <file>` | 从 cURL 导入能力，敏感值自动入保险箱 |
+| `signpilot doctor` | 自检：能力、保险箱、账本与设置 |
+
+所有 `run` / `status` / `report` / `ledger` 命令都支持 `--json`，方便脚本与 Agent 消费。
+
+---
+
+## MCP Server
+
+| 工具 | 输入 | 说明 |
+|---|---|---|
+| `list_services` | — | 服务列表、信任/风险、缺少密钥、授权状态、最近回执 |
+| `check_status` | `service_ids?` | 只读查询状态，不领取、不写账本 |
+| `claim` | `service_ids?`, `dry_run?`, `confirm?` | 首次/高风险返回 `needs_confirmation` 与授权范围；确认后带 `confirm=true` 执行 |
+| `vault_status` | — | 只返回 `{key: bool}`，绝不返回值 |
+| `explain_failure` | `run_id` | 错误分类、原因、下一步建议、是否可自愈 |
+| `report` | `days?` | 真实到账、估算、成功率、连续天数、账本校验状态 |
+
+安全约束：`claim` 在未确认前不会发出任何请求；MCP 工具永远不返回明文密钥；所有动作写入账本与审计。
+
+---
+
+## 能力 Manifest
+
+一个能力就是一个带权限声明的 YAML（完整规范见 [docs/CAPABILITY_SPEC.md](docs/CAPABILITY_SPEC.md)）：
+
+```yaml
+schema: signpilot.capability/v1
+id: demo_station
+name: Demo 积分站
+description: 本地演示平台（无需真实账号）
+category: 积分
+trust: builtin            # builtin | verified | community | local
+version: 1.0.0
+runtime: http             # http | command | python（代码类仅 local + 显式开启）
+risk: low                 # low | medium | high（high 每次执行都需确认）
+enabled: true
+points_value: 20
+
+permissions:
+  network:
+    hosts: [127.0.0.1]    # 精确域名白名单
+    methods: [GET, POST]
+    allow_local: true     # 仅本地演示/自托管需要
+  secrets: [demo_station.token]   # 允许读取的 vault key
+  side_effects: [claim]
+
+request:
+  method: POST
+  url: http://127.0.0.1:PORT/api/v2/claim
+  headers:
+    Authorization: "Bearer {{vault.demo_station.token}}"
+  json: {}
+
+assert:
+  success: { http_in: [200], field: code, equals: 0, strict: true }
+  already: { http_in: [200], field: code, equals: 1001, strict: true }
+  auth_expired: { http_in: [401, 403] }
+
+verify:
+  request: { method: GET, url: http://127.0.0.1:PORT/api/v2/status, headers: { Authorization: "Bearer {{vault.demo_station.token}}" } }
+  expect: { field: checked_in, equals: true, strict: true }
+
+status_request:
+  method: GET
+  url: http://127.0.0.1:PORT/api/v2/status
+  headers: { Authorization: "Bearer {{vault.demo_station.token}}" }
+  claimed: { field: checked_in, equals: true, strict: true }
+  ready: { field: checked_in, equals: false, strict: true }
+
+amount:
+  field: data.credits
+  kind: real              # real | estimated
+```
+
+要点：
+- **没有 `assert.success` 就永远不会判定为 `CLAIMED`**（最多 `UNVERIFIED`）。
+- `{{vault.x}}` 必须同时在 `permissions.secrets` 中声明，否则加载/校验失败，运行期也会被 ACL 拒绝。
+- 所有 HTTP 步骤的 URL 主机与方法必须命中白名单，否则拒绝。
+- `verify` 未通过 → `VERIFY_FAILED`；未配置 `verify` → 金额只记“估算”。
+
+从现有抓包快速开始：
+
+```bash
+# 把浏览器 F12 复制出来的 cURL 粘贴到文件或标准输入
+signpilot import-curl my_curl.txt --id my_site --name "我的站点"
+signpilot capability lint ~/.signpilot/capabilities/my_site.yaml
+signpilot run --ids my_site --dry-run
+```
+
+---
+
+## 自愈：接口升级不再全红
+
+当能力返回 404/405，运行器会给出 `SCHEMA_CHANGED` 与自愈提示。自愈编译器会：
+
+1. 从当前请求 URL 推导同源候选状态接口（如 `/api/v2/status`、`/api/status`）；
+2. 使用同一份密钥与请求头探测，识别返回结构；
+3. 生成候选 manifest（更新 `request` / `verify` / `status_request`、递增版本号、记录 `healed_from`）；
+4. 用候选配置做一次 dry-run 状态查询；
+5. **不自动生效**——必须用户执行 `signpilot heal <id> --apply`、在控制台弹窗确认，或调用 `POST /api/heal {apply: true}`。
+
+```bash
+signpilot heal demo_station            # 只生成候选并展示 diff
+signpilot heal demo_station --apply    # 人工确认后应用
+```
+
+---
+
+## 安全模型
+
+**四个承诺**
+
+1. **密钥不出保险箱**：能力只能通过 `vault.get_for(cap, key)` 读取自己声明的 key；工具、日志、错误详情与 Web 接口都不返回明文。
+2. **只做声明过的事**：域名/方法白名单、runtime 限制、SSRF 防护、禁跨域重定向；越界请求被拒绝并写入审计。
+3. **每次动作可审计、可撤回**：回执哈希链、授权中心、撤销授权、急停（不运行即可）。
+4. **本地优先**：数据只存在本机 `~/.signpilot/`；无遥测、无云依赖；可选 Webhook 通知。
+
+**主要威胁与对策**
+
+| 威胁 | 对策 |
+|---|---|
+| 恶意能力把密钥外发到第三方域名 | 域名白名单 + 密钥 ACL + 静态校验“引用未声明 key” + lint 扫描明文密钥 |
+| 恶意/误配的 `command`/`python` 能力 | 必须 `trust: local` + 本地 Runner + `settings.allow_local_code=true`；云端执行器永远拒绝；子进程清空环境 |
+| SSRF / 访问内网或云元数据 | 默认拒绝本地与私网地址；只有显式 `allow_local: true` 且命中 hosts 白名单才放行 |
+| 重定向劫持 Cookie | HTTP 客户端禁用重定向；3xx 直接记 `REDIRECT_BLOCKED` |
+| 提示词注入 / AI 生成的配方 | 自愈候选与导入能力都必须经静态校验、dry-run 与人工确认，绝不静默启用 |
+| 保险箱文件被拷走 / 篡改 | Windows DPAPI 绑定当前用户；其他平台 HMAC 完整性校验；篡改即报错 |
+| 账本被悄悄改数 | 回执哈希链 + HMAC 签名，`ledger --verify` 一键校验 |
+| 本地 Web 被 CSRF / DNS Rebinding | 随机会话令牌 + Host/Origin 校验 + 拒绝 OPTIONS + CSP + 无 CORS |
+
+**明确的边界**：本项目只用于自动化**你本人账号**的合法操作；不提供多账号刷分、验证码绕过、批量并发等能力。请遵守目标平台的服务条款。
+
+漏洞报告方式见 [SECURITY.md](SECURITY.md)。
+
+---
+
+## 项目结构
+
+```text
+signpilot-v2/
+├── signpilot/
+│   ├── core/                 # 领域层（零基础设施依赖）
+│   │   ├── manifest.py       # Manifest 校验 / 权限属性 / lint
+│   │   ├── assertion.py      # 严格断言 DSL
+│   │   ├── policy.py         # 域名、方法、SSRF、密钥 ACL、runtime
+│   │   └── models.py         # 状态、错误分类、Result
+│   ├── app/                  # 应用层（用例编排）
+│   │   ├── run_service.py    # 授权、并发执行、断言分类、二次核验
+│   │   ├── ledger_service.py # 回执哈希链、幂等、价值报告、审计、授权
+│   │   ├── compile_service.py# 自愈编译器
+│   │   ├── capability_service.py
+│   │   └── import_service.py # cURL 导入
+│   ├── infra/                # 基础设施层
+│   │   ├── vault.py / crypto.py
+│   │   ├── http_client.py    # 禁重定向、charset、重试、SSRF 配合
+│   │   ├── storage.py        # SQLite
+│   │   ├── notify.py
+│   │   └── demo_platform.py  # 本地演示平台
+│   ├── interfaces/           # 接口层
+│   │   ├── mcp_server.py     # MCP（stdio）
+│   │   ├── cli.py
+│   │   ├── http_api.py       # 本地 API + 安全校验
+│   │   ├── demo.py           # 一键演示
+│   │   └── web/              # 控制台（原生 HTML/CSS/JS）
+│   ├── runtime.py            # 依赖装配
+│   ├── settings.py
+│   └── yamlutil.py           # 零依赖 YAML 子集解析/序列化
+├── tests/                    # 59 个离线测试
+├── examples/capabilities/    # 能力示例
+├── docs/                     # 架构、规范、快速开始、路线图、SVG 资产
+├── .github/workflows/ci.yml  # 多平台测试 + 示例校验
+├── pyproject.toml
+├── LICENSE
+└── README.md
+```
+
+---
+
+## 测试与质量
+
+```bash
+python -m unittest discover -s tests -v     # 59 个测试，全离线
+python scripts/check_examples.py            # 校验示例能力与安全 lint
+```
+
+覆盖范围：
+
+- **领域**：YAML 往返/块标量/注释；严格断言（`True` vs `1`、`0` vs `"0"`、`all/any/not`）；manifest 校验与明文密钥 lint；策略白名单、SSRF、runtime、确认策略；cURL 导入与密钥抽取。
+- **基础设施**：Vault 往返/环境变量覆盖/密钥 ACL/篡改检测；HTTP 客户端 GBK charset、429/5xx 重试、禁重定向、超时；账本哈希链、篡改检测、幂等去重、真实/估算口径、授权与审计；通知策略。
+- **运行器**：首次确认、dry-run 无副作用、缺少密钥跳过、401 分类、断言失败、无断言不记成功、核验失败、未核验只记估算、代码能力 opt-in 与云端拒绝、授权撤销、异常时释放运行锁、错误详情脱敏。
+- **自愈**：失败 → 候选探测 → dry-run → 人工确认应用 → 再次领取成功 → 幂等；不可达与代码能力拒绝。
+- **接口**：MCP 握手 / 工具列表 / 工具调用 / stdio 子进程；本地 API 的令牌、Host、Origin 校验，领取确认流、自愈接口、授权撤销、设置更新；CLI Demo 与 `--json`。
+- **兼容性**：Windows 使用 DPAPI、其他平台使用 HMAC 回退；CI 在 Ubuntu 与 Windows、Python 3.9 / 3.12 上运行。
+
+---
+
+## 2.0 相对 1.0 的变化
+
+- 从“桌面应用”升级为 **MCP 原生运行时**：MCP / CLI / Web 共用同一套领域引擎。
+- 引入 **能力 Manifest 与策略引擎**：域名/方法/密钥/runtime 全部显式声明并强制校验。
+- 引入 **严格断言 + 二次核验 + 真实/估算拆分**，修掉“HTTP 200 即成功、估算进真实收益”的乐观判定。
+- 引入 **回执哈希链 + HMAC 签名 + 幂等键**，账本可校验、可去重。
+- 引入 **自愈编译器**：接口升级后给出候选修复，dry-run 通过后仍需人工确认。
+- 修复 1.0 的安全与可靠性问题：公共目录不再加载 `.py`、云端/本地脱敏覆盖环境变量、运行器异常不再锁死、重定向不跟随、SSRF 防护、CLI 不重复通知、非 Windows 不再使用硬编码口令。
+
+---
+
+## Roadmap
+
+- [x] MCP Server（6 工具）+ 授权确认
+- [x] 能力 Manifest、策略引擎、Vault ACL、严格断言、二次核验
+- [x] 回执哈希链、幂等、价值报告、审计
+- [x] 自愈编译器 MVP（HTTP 能力）
+- [x] 本地 Web 控制台与一键 Demo
+- [x] cURL 导入与安全 lint
+- [ ] 云端 Runner + 端到端加密同步（信封加密、冲突合并）
+- [ ] 浏览器登录小窗口捕获（CDP）接入自愈编译器
+- [ ] 能力签名（Ed25519）与信任分级市场
+- [ ] 到期 / 兑换提醒与更多能力包（续期、权益、账单）
+- [ ] 通知渠道插件化（飞书 / 企微 / Bark / Server酱）
+- [ ] 团队工作区与额度看板
+
+详见 [docs/ROADMAP.md](docs/ROADMAP.md)。
+
+---
+
+## 贡献
+
+欢迎提交 Issue、能力示例、测试与文档改进。开始之前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。提交能力时请确保：
+
+- 不包含任何真实 Cookie / Token / 账号信息；
+- 声明完整的 `permissions` 与 `assert`；
+- 通过 `signpilot capability validate`、`signpilot capability lint` 与全部测试。
+
+## 许可证
+
+[MIT](LICENSE)
+
+## 免责声明
+
+本项目仅供学习交流与个人效率提升使用。请仅用于你本人拥有或已获授权的账号，遵守目标平台的服务条款与所在地法律法规；请勿用于批量刷号、绕过风控或商业牟利。因账号风控、接口变更或密钥管理不当造成的任何后果由使用者自行承担。

@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }} · Python ${{ matrix.python-version }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.9", "3.12"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Run unit tests (offline, stdlib only)
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: utf-8
+        run: python -m unittest discover -s tests -v
+
+      - name: Validate example capabilities
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: utf-8
+        run: python scripts/check_examples.py
+
+      - name: CLI demo smoke test
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: utf-8
+        run: python -m signpilot --home .ci-home demo --no-serve
+
+      - name: Check HTML/JS/CSS assets are present
+        run: python -c "import os; [os.path.isfile(p) or (_ for _ in ()).throw(FileNotFoundError(p)) for p in ['signpilot/web/index.html','signpilot/web/app.js','signpilot/web/style.css','README.md','LICENSE','docs/assets/hero.svg','docs/assets/architecture.svg']]"

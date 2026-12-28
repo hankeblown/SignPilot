@@ -1,0 +1,59 @@
+schema: signpilot.capability/v1
+id: example_http
+name: 示例 HTTP 签到
+description: 声明式 HTTP 能力的完整示例（请把域名、路径与断言替换为你的目标站点）
+category: 积分
+trust: community
+version: 1.0.0
+runtime: http
+risk: low
+enabled: false
+points_value: 10
+
+permissions:
+  network:
+    hosts: [api.example.com]
+    methods: [GET, POST]
+  secrets: [example_http.cookie]
+  side_effects: [claim]
+
+request:
+  method: POST
+  url: https://api.example.com/api/sign
+  headers:
+    Cookie: "{{vault.example_http.cookie}}"
+    User-Agent: "SignPilot/2.0"
+  json:
+    date: "{{date}}"
+
+assert:
+  success: { http_in: [200], field: code, equals: 0, strict: true }
+  already: { field: code, equals: 40001, strict: true }
+  auth_expired: { http_in: [401, 403] }
+  already_text:
+    - 已签到
+    - 已经签
+
+verify:
+  request:
+    method: GET
+    url: https://api.example.com/api/status
+    headers:
+      Cookie: "{{vault.example_http.cookie}}"
+  expect: { field: data.signed, equals: true, strict: true }
+
+status_request:
+  method: GET
+  url: https://api.example.com/api/status
+  headers:
+    Cookie: "{{vault.example_http.cookie}}"
+  claimed: { field: data.signed, equals: true, strict: true }
+  ready: { field: data.signed, equals: false, strict: true }
+
+amount:
+  field: data.amount
+  kind: real
+
+message_field: msg
+consent:
+  requires_confirmation: true

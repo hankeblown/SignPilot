@@ -1,0 +1,94 @@
+"""能力注册中心：扫描、校验、保存、删除与 lint。"""
+import os
+from typing import Dict, List, Optional
+
+from .. import yamlutil
+from ..core.manifest import (
+    ID_RE,
+    Capability,
+    lint_capability,
+    load_capability_file,
+    validate_manifest,
+)
+
+
+class CapabilityService:
+    def __init__(self, dirs: List[str]):
+        self.dirs = [str(d) for d in dirs]
+        self._items: Dict[str, Capability] = {}
+        self._errors: Dict[str, str] = {}
+
+    @property
+    def user_dir(self) -> str:
+        return self.dirs[-1]
+
+    def scan(self) -> List[Capability]:
+        items: Dict[str, Capability] = {}
+        errors: Dict[str, str] = {}
+        for d in self.dirs:
+            if not os.path.isdir(d):
+                continue
+            for fn in sorted(os.listdir(d)):
+                if not fn.lower().endswith((".yaml", ".yml")):
+                    continue
+                p = os.path.join(d, fn)
+                if not os.path.isfile(p):
+                    continue
+                try:
+                    cap = load_capability_file(p)
+                    items[cap.id] = cap
+                except Exception as exc:
+                    errors[fn] = str(exc)
+        self._items = items
+        self._errors = errors
+        return list(items.values())
+
+    def list(self) -> List[Capability]:
+        return self.scan()
+
+    def errors(self) -> Dict[str, str]:
+        return dict(self._errors)
+
+    def get(self, cid: str) -> Optional[Capability]:
+        if not cid:
+            return None
+        if cid not in self._items:
+            self.scan()
+        return self._items.get(cid)
+
+    def lint(self, cap: Capability) -> List[str]:
+        return lint_capability(cap)
+
+    def save_user(self, manifest) -> Capability:
+        """保存到用户目录；manifest 可以是 dict、YAML 文本或 Capability。"""
+        if isinstance(manifest, Capability):
+            raw = manifest.raw
+        elif isinstance(manifest, str):
+            raw = yamlutil.load_yaml(manifest)
+        else:
+            raw = manifest
+        errors = validate_manifest(raw)
+        if errors:
+            raise ValueError("manifest 校验失败：" + "；".join(errors))
+        cid = str(raw["id"])
+        if not ID_RE.match(cid):
+            raise ValueError("非法能力 ID")
+        os.makedirs(self.user_dir, exist_ok=True)
+        path = os.path.join(self.user_dir, cid + ".yaml")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(yamlutil.dump_yaml(raw))
+        self.scan()
+        return self.get(cid)
+
+    def remove_user(self, cid: str) -> bool:
+        if not cid or not ID_RE.match(cid):
+            return False
+        removed = False
+        for ext in (".yaml", ".yml"):
+            p = os.path.join(self.user_dir, cid + ext)
+            if os.path.isfile(p):
+                os.remove(p)
+                removed = True
+        if removed:
+            self.scan()
+        return removed

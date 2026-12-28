@@ -1,0 +1,8 @@
+# SignPilot 核心运行时零第三方依赖（纯 Python 标准库，Python 3.9+）。
+#
+# 可选增强（不安装也能完整运行）：
+# PyYAML>=6.0       # 更复杂的 YAML 语法（未安装时使用内置 YAML 子集解析器）
+# cryptography>=41  # 可选的系统级加密后端（当前默认使用 DPAPI / HMAC-SHA256 回退）
+#
+# 安装为命令行工具：
+#   pip install -e .

@@ -1,0 +1,39 @@
+name: Bug report
+description: 报告一个可复现的问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！请勿在 Issue 中粘贴任何真实 Cookie、Token 或账号信息。
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么
+      description: 实际行为与期望行为
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 最小复现命令或操作步骤
+      placeholder: |
+        1. python -m signpilot --home ./tmp demo --no-serve
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本与平台
+      placeholder: "2.0.0 · Windows 11 · Python 3.12"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志或诊断信息
+      description: 请先确认已脱敏（可用 `signpilot doctor`）
+      render: text

@@ -1,0 +1,101 @@
+"""测试公共夹具：临时数据目录、演示平台与通用测试 HTTP 服务。"""
+import json
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from signpilot.infra.demo_platform import DEMO_CREDITS, DEMO_TOKEN, DemoPlatform  # noqa: E402
+from signpilot.interfaces.demo import DEMO_ID, build_demo_manifest  # noqa: E402
+from signpilot.runtime import Runtime  # noqa: E402
+
+
+class RuntimeCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="sp_test_")
+        self.rt = Runtime(self.tmp)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def add_demo(self, platform: DemoPlatform, **overrides):
+        manifest = build_demo_manifest(platform.base_url)
+        manifest.update(overrides)
+        self.rt.registry.save_user(manifest)
+        self.rt.vault.set("demo_station.token", DEMO_TOKEN)
+        return self.rt.registry.get(DEMO_ID)
+
+
+class MockHttpServer:
+    """可控的本地 HTTP 服务，用于测试 charset / 重试 / 重定向 / 超时。"""
+
+    def __init__(self):
+        self.counters = {"retry": 0, "calls": []}
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
+        self._server.daemon_threads = True
+        self.host, self.port = self._server.server_address[0], self._server.server_address[1]
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+
+    @property
+    def base(self) -> str:
+        return f"http://{self.host}:{self.port}"
+
+    def stop(self):
+        try:
+            self._server.shutdown()
+            self._server.server_close()
+        except Exception:
+            pass
+
+    def _handler(self):
+        srv = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, fmt, *args):
+                pass
+
+            def _raw(self, code, body: bytes, ctype: str, extra=None):
+                try:
+                    self.send_response(code)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Content-Length", str(len(body)))
+                    for k, v in (extra or {}).items():
+                        self.send_header(k, v)
+                    self.end_headers()
+                    self.wfile.write(body)
+                except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+                    pass
+
+            def do_GET(self):
+                srv.counters["calls"].append(self.path)
+                if self.path == "/gbk":
+                    return self._raw(200, "签到成功，今日已领取".encode("gbk"), "text/plain; charset=gbk")
+                if self.path == "/retry":
+                    srv.counters["retry"] += 1
+                    if srv.counters["retry"] == 1:
+                        return self._raw(503, b'{"msg":"busy"}', "application/json")
+                    return self._raw(200, b'{"ok":true}', "application/json")
+                if self.path == "/redirect":
+                    return self._raw(302, b"", "text/plain", {"Location": "http://example.com/steal"})
+                if self.path == "/slow":
+                    time.sleep(1.2)
+                    return self._raw(200, b"slow", "text/plain")
+                if self.path == "/json":
+                    return self._raw(200, json.dumps({"code": 0, "msg": "ok"}).encode(), "application/json; charset=utf-8")
+                if self.path == "/echo":
+                    payload = {"path": self.path, "cookie": self.headers.get("Cookie", ""), "auth": self.headers.get("Authorization", "")}
+                    return self._raw(200, json.dumps(payload).encode(), "application/json")
+                return self._raw(404, b'{"code":404}', "application/json")
+
+        return Handler

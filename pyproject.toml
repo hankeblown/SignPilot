@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "signpilot"
+version = "2.0.0"
+description = "Local-first personal agent action layer: MCP server, capability sandbox, self-healing recipes, verifiable ledger."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "hankeblown" }]
+keywords = ["mcp", "agent", "automation", "checkin", "vault", "ledger", "local-first", "security"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Topic :: Security",
+  "Topic :: Utilities",
+]
+
+[project.optional-dependencies]
+yaml = ["PyYAML>=6.0"]
+crypto = ["cryptography>=41"]
+dev = ["ruff>=0.5"]
+
+[project.scripts]
+signpilot = "signpilot.interfaces.cli:main"
+
+[tool.setuptools]
+packages = [
+  "signpilot",
+  "signpilot.core",
+  "signpilot.app",
+  "signpilot.infra",
+  "signpilot.interfaces",
+]
+
+[tool.setuptools.package-data]
+signpilot = ["web/*"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py39"
