@@ -20,7 +20,8 @@ def http_get(url, headers=None):
         with _OPENER.open(req, timeout=10) as r:
             return r.status, r.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read().decode("utf-8", "replace")
+        with exc:
+            return exc.code, exc.read().decode("utf-8", "replace")
 
 
 def http_post(url, payload, headers=None):
@@ -32,7 +33,8 @@ def http_post(url, payload, headers=None):
         with _OPENER.open(req, timeout=30) as r:
             return r.status, r.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read().decode("utf-8", "replace")
+        with exc:
+            return exc.code, exc.read().decode("utf-8", "replace")
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:

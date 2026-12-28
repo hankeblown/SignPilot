@@ -1,8 +1,11 @@
 """基础设施测试：保险箱、HTTP 客户端、账本、通知。"""
+import io
 import os
 import sys
 import time
 import unittest
+import urllib.error
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from helpers import MockHttpServer, RuntimeCase  # noqa: E402
@@ -117,6 +120,22 @@ class TestHttpClient(unittest.TestCase):
         r = self.http.request("GET", self.srv.base + "/missing", timeout=5, allow_local=True)
         self.assertEqual(r.status, 404)
         self.assertEqual(r.data["code"], 404)
+
+    def test_releases_error_response_before_return_and_broken_stream_before_retry(self):
+        class BrokenStream(io.BytesIO):
+            def read(self, size):
+                raise TimeoutError("interrupted")
+
+        url = self.srv.base + "/missing"
+        broken = BrokenStream()
+        stream = io.BytesIO(b'{"code":404}')
+        error = urllib.error.HTTPError(url, 404, "missing", {}, stream)
+        with mock.patch.object(self.http, "_build_opener") as factory:
+            factory.return_value.open.side_effect = [broken, error]
+            response = self.http.request("GET", url, allow_local=True, retries=1, backoff=0)
+        self.assertEqual(response.data, {"code": 404})
+        self.assertTrue(stream.closed)
+        self.assertTrue(broken.closed)
 
 
 class TestLedger(RuntimeCase):

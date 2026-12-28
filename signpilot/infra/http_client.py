@@ -181,20 +181,20 @@ class HttpClient:
             try:
                 req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
                 try:
-                    resp = opener.open(req, timeout=timeout)
-                    status = getattr(resp, "status", 200)
-                    raw = resp.read(self.max_bytes)
-                    resp_headers = dict(resp.headers.items())
-                    final_url = resp.geturl()
-                    resp.close()
+                    with opener.open(req, timeout=timeout) as resp:
+                        status = getattr(resp, "status", 200)
+                        raw = resp.read(self.max_bytes)
+                        resp_headers = dict(resp.headers.items())
+                        final_url = resp.geturl()
                 except urllib.error.HTTPError as exc:
-                    status = exc.code
-                    try:
-                        raw = exc.read(self.max_bytes) if exc.fp else b""
-                    except Exception:
-                        raw = b""
-                    resp_headers = dict(exc.headers.items()) if exc.headers else {}
-                    final_url = url
+                    with exc:
+                        status = exc.code
+                        try:
+                            raw = exc.read(self.max_bytes) if exc.fp else b""
+                        except Exception:
+                            raw = b""
+                        resp_headers = dict(exc.headers.items()) if exc.headers else {}
+                        final_url = url
                 if status in RETRY_STATUS and attempt < retries:
                     delay = backoff * (2 ** attempt) + random.uniform(0, 0.05)
                     ra = ""

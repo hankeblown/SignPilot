@@ -6,12 +6,10 @@ import os
 import subprocess
 import sys
 import unittest
-import urllib.error
-import urllib.request
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from helpers import ROOT, RuntimeCase  # noqa: E402
+from helpers import ROOT, RuntimeCase, http_get, http_post  # noqa: E402
 
 from signpilot import __version__  # noqa: E402
 from signpilot.infra.demo_platform import DEMO_CREDITS, DEMO_READ_CREDITS, DemoPlatform  # noqa: E402
@@ -19,29 +17,6 @@ from signpilot.interfaces import mcp_server  # noqa: E402
 from signpilot.interfaces.demo import DEMO_ID, build_demo_manifest  # noqa: E402
 from signpilot.interfaces.http_api import ApiServer  # noqa: E402
 from signpilot.runtime import Runtime  # noqa: E402
-
-_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-
-
-def http_get(url, headers=None):
-    req = urllib.request.Request(url, headers=headers or {})
-    try:
-        with _OPENER.open(req, timeout=10) as r:
-            return r.status, r.read().decode("utf-8")
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.read().decode("utf-8", "replace")
-
-
-def http_post(url, payload, headers=None):
-    data = json.dumps(payload).encode("utf-8")
-    hdrs = {"Content-Type": "application/json"}
-    hdrs.update(headers or {})
-    req = urllib.request.Request(url, data=data, headers=hdrs, method="POST")
-    try:
-        with _OPENER.open(req, timeout=30) as r:
-            return r.status, r.read().decode("utf-8")
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.read().decode("utf-8", "replace")
 
 
 class TestMcp(RuntimeCase):

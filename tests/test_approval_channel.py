@@ -156,8 +156,9 @@ try:
                     status = resp.status
                     text = resp.read().decode("utf-8", "replace")
             except urllib.error.HTTPError as exc:
-                status = exc.code
-                text = exc.read().decode("utf-8", "replace")
+                with exc:
+                    status = exc.code
+                    text = exc.read().decode("utf-8", "replace")
             endpoint_results.append({"method": method, "path": p, "status": status})
             try:
                 data = json.loads(text)
