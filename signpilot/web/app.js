@@ -103,7 +103,8 @@
     const d = state.data;
     if (!d) return;
     const rep = d.stats || {};
-    $("verBadge").textContent = "v" + (d.version || "2.1");
+    $("verBadge").textContent = "v" + (d.version || "2.5.0");
+    if ($("aboutVer")) $("aboutVer").textContent = "SignPilot v" + (d.version || "2.5.0");
     $("todayReal").textContent = "+" + (rep.today_real || 0);
     $("totalReal").textContent = "+" + (rep.total_real || 0);
     $("streak").textContent = (rep.streak_days || 0) + " 天";
