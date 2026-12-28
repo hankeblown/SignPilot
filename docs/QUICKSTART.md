@@ -1,5 +1,7 @@
 # 快速开始
 
+> SignPilot 是本地优先的 AI 工具每日额度管理助手：自动领取 Trae CN、Qoder CN 等工具的每日免费积分，并用可验证账本记录真实到账。
+
 ## 1. 运行环境
 
 - Python 3.9 及以上
@@ -15,6 +17,8 @@ python -m signpilot demo --open
 ```
 
 `demo` 会在本机启动一个模拟平台，并依次演示：旧接口失败 → 自愈编译 → 领取成功 → 二次核验 → 幂等去重 → 价值报告，最后打开本地控制台。
+
+> Windows 用户也可以直接从 [GitHub Releases](https://github.com/hankeblown/SignPilot/releases/latest) 下载 `SignPilot.exe`，无需安装 Python；下载后请用 `Get-FileHash` / `certutil` 与 `SHA256SUMS.txt` 核对。
 
 如果只想跑完脚本不开控制台：
 
@@ -104,11 +108,13 @@ signpilot capability lint ~/.signpilot/capabilities/my_site.yaml
 signpilot run --ids my_site --dry-run
 ```
 
-5. 补充业务断言（推荐）后运行：
+5. 补充业务断言（推荐）后运行（首次/中高风险会弹出 6 位确认码，在交互终端直接输入）：
 
 ```bash
-signpilot run --ids my_site --yes
+signpilot run --ids my_site
 ```
+
+> `--yes` 仅映射 `channel=cli-auto`，只复用已有低风险授权，不等同于人工确认；中高风险每次领取都需要本次确认码。
 
 自动导入默认只按 HTTP 200/201 判定成功，并标记 `needs_review: true`。建议在 `assert.success` 中加入业务码断言，例如：
 
@@ -143,7 +149,7 @@ python scripts/check_examples.py
 不会。Vault 只返回布尔状态；日志与错误详情经过 `redact()`；MCP 工具不返回明文。
 
 **Q：为什么首次领取会要求确认？**
-每个能力首次运行都会展示授权范围（域名、密钥、副作用、URL），确认后记住；`risk: high` 的能力每次都会询问。可随时在控制台或 API 撤销授权。
+每个能力首次运行都会在桌面弹窗展示授权范围（域名、密钥、副作用、URL）与 6 位一次性确认码；`risk: medium` / `high` 的能力每次领取都需要本次确认码。人类把确认码输入交互终端（或告知 MCP 助手）后才会执行；可随时在控制台或 API 撤销低风险授权。
 
 **Q：为什么我的能力结果是 `UNVERIFIED`？**
 没有声明 `assert.success`。请补充业务断言，系统拒绝在无断言时判定成功。

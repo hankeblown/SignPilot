@@ -599,7 +599,7 @@ def cmd_config(args):
 def build_parser():
     p = argparse.ArgumentParser(
         prog="signpilot",
-        description="SignPilot 2.0 · 本地优先的个人代理行动层（MCP / CLI / Web）",
+        description="SignPilot · 本地优先的 AI 工具每日额度管理助手（桌面 / CLI / Web / MCP）",
     )
     p.add_argument("--home", default="", help="数据目录（默认 ~/.signpilot 或 SIGNPILOT_HOME）")
     p.add_argument("--version", action="version", version=f"SignPilot {__version__}")

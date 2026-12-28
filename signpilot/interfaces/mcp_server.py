@@ -1,4 +1,4 @@
-"""MCP Server（stdio，JSON-RPC 2.0，换行分隔）：把 SignPilot 暴露为 AI 助手的行动层。
+"""MCP Server（stdio，JSON-RPC 2.0，换行分隔）：把 SignPilot 的领取、状态与报告能力暴露给 AI 助手。
 
 工具：list_services / check_status / claim / vault_status / explain_failure / report
 注意：stdout 只输出协议消息，所有日志走 stderr。

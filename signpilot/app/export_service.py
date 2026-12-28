@@ -49,7 +49,7 @@ def prepare_cloud_bundle(runtime, out_dir: str = None) -> dict:
     os.makedirs(out_dir, exist_ok=True)
     zip_path = os.path.join(out_dir, "SignPilot云端配置包.zip")
     lines = [
-        "SignPilot 2.0 云端自动签到 - 3 步搞定（电脑关机也能领）",
+        "SignPilot 云端自动领取 - 3 步搞定（电脑关机也能领）",
         "",
         "第 1 步：把这个压缩包解压，里面有一个 my_recipes 文件夹。",
         "        把它放到你 Fork 的 SignPilot 仓库里（和 README.md 同一层），然后提交。",

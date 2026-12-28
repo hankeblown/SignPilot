@@ -1,13 +1,13 @@
 # 架构设计
 
-> SignPilot 2.0 是本地优先的个人代理行动层：把凭证锁进保险箱，按声明执行能力，并为每次动作留下可验证的证据。
+> SignPilot 是本地优先的 AI 工具每日额度管理助手；底层是可复用的可信执行引擎：把凭证锁进保险箱，按声明执行能力，并为每次动作留下可验证的证据。
 
 ![架构图](assets/architecture.svg)
 
 ## 1. 设计原则
 
 1. **Local-first, cloud-optional**：本地单机可完整运行；云端只是可替换执行器。
-2. **MCP-first, UI last**：对外契约先定义在 MCP 工具面；CLI 与 Web 是同一服务的客户端。
+2. **One engine, many clients**：桌面应用、MCP、CLI 与 Web 共用同一套领域服务；MCP 是对外集成契约之一，不是唯一入口。
 3. **Capability-based least privilege**：能力必须声明权限，运行时按声明放行，越界即拒绝并写审计。
 4. **Secret never leaves the vault boundary**：密钥只在执行瞬间注入 HTTP 头，不进入领域对象、日志、错误详情与 AI 上下文。
 5. **Deterministic first, agentic fallback**：确定性配方优先；失败时才由自愈编译器生成候选修复。
@@ -89,8 +89,8 @@ infra/        Vault · Storage(SQLite) · HttpClient · Notifier · DemoPlatform
 2. 选能力：指定 ids 或全部启用项。
 3. 策略校验：runtime 是否允许、是否在 Runner 白名单。
 4. 密钥检查：`permissions.secrets` 中存在未配置项 → `SKIPPED`，不发请求。
-5. 授权确认：首次运行或 `risk: high` 且未确认 → 返回 `needs_confirmation` 与授权范围（域名、密钥、副作用、URL），不执行。
-6. 用户确认后写入 `consents` 并执行：并发（默认 4）、每能力独立线程。
+5. 授权确认：首次运行或 `risk: medium/high` → 返回 `needs_confirmation` 与授权范围（域名、密钥、副作用、URL），`ApprovalService` 生成 6 位一次性确认码（内存只存 SHA-256），经桌面原生弹窗展示给人类，不执行。
+6. 人类把确认码输入交互终端（CLI 同进程重试）或告知 MCP 助手（带 `approval_code` 重试），换取一次性、60 秒、绑定能力与权限指纹的 token 后执行：并发（默认 4）、每能力独立线程；`cloud` 通道仅允许 `risk: low` 且已有有效 consent 的能力。
 7. 请求构造：模板渲染（`{{vault.x}}` 走 ACL、未知变量报错）→ 策略校验 URL/方法 → HttpClient。
 8. 分类：`auth_expired` / 401/403 → AUTH_EXPIRED；`already` 规则或 `already_text` → ALREADY；3xx → REDIRECT_BLOCKED；429 → RATE_LIMITED；404/405 → SCHEMA_CHANGED；5xx → SERVER_ERROR；无 `assert.success` → UNVERIFIED；断言不满足 → ASSERTION_FAILED。
 9. 断言命中后若配置 `verify`：执行核验请求（重试 1 次），不通过 → VERIFY_FAILED。
@@ -141,7 +141,7 @@ validate_manifest + 静态校验 → dry-run 状态查询
 | AI 生成的候选 | 提示词注入 | 候选必须经校验、dry-run 与人工确认；不静默启用 |
 | 保险箱文件 | 拷走 / 篡改 | Windows DPAPI；其他平台 HMAC 完整性校验 |
 | 账本 | 悄悄改数 | 哈希链 + HMAC 签名；`ledger --verify` |
-| 本地 Web | CSRF / DNS Rebinding | 随机 256-bit 令牌 + Host/Origin 校验 + 拒绝 OPTIONS + CSP + 无 CORS |
+| 本地 Web | CSRF / DNS Rebinding | 随机引导令牌换取 HttpOnly SameSite=Strict Cookie（页面源码不含令牌） + Host/Origin 校验 + 拒绝 OPTIONS + CSP + 无 CORS |
 | 日志 / 错误 | 密钥泄露 | `redact()` 覆盖保险箱文件值、环境变量密钥、Bearer/JWT/API Key 模式 |
 
 ### 密钥存储

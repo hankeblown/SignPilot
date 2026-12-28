@@ -1,9 +1,10 @@
-"""SignPilot 2.0 —— 本地优先的个人代理行动层（Personal Agent Action Layer）。
+"""SignPilot —— 本地优先的 AI 工具每日额度管理助手。
 
-核心原语：凭证（Vault）· 能力（Capabilities）· 证据（Ledger）。
-入口：MCP Server / CLI / 本地 Web 控制台。
+核心场景：自动领取 AI 工具每日免费积分/额度，并留下可验证回执。
+底座：凭证（Vault）· 能力权限（Capabilities）· 人工确认码 · 证据账本（Ledger）。
+入口：桌面应用 / CLI / 本地 Web 控制台 / MCP Server。
 """
 
-__version__ = "2.5.1"
+__version__ = "2.5.2"
 APP_NAME = "SignPilot"
-TAGLINE = "让 AI 助手安全地替你执行真实账户动作，并留下可验证的证据。"
+TAGLINE = "自动领取 AI 工具的每日免费积分与额度，真实到账可验证，密钥和数据只留在本机。"
