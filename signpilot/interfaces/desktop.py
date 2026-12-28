@@ -8,7 +8,6 @@ import os
 import sys
 import threading
 import time
-import urllib.request
 
 from ..core.models import OK_STATUSES
 from ..infra import edge_win
@@ -45,9 +44,31 @@ def hide_console_window():
         pass
 
 
-def _acquire_mutex():
+def _lock_path(runtime) -> str:
+    return os.path.join(runtime.home, "desktop.lock")
+
+
+def _wake_flag_path(runtime) -> str:
+    return os.path.join(runtime.home, "wake.flag")
+
+
+def _acquire_mutex(runtime=None):
+    """单实例锁：Windows 用命名互斥量；其他平台用锁文件（O_CREAT|O_EXCL）。"""
     if os.name != "nt":
-        return True
+        if runtime is None:
+            return True
+        path = _lock_path(runtime)
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            try:
+                os.write(fd, str(os.getpid()).encode("utf-8"))
+            finally:
+                os.close(fd)
+            return path
+        except FileExistsError:
+            return None
+        except Exception:
+            return True
     try:
         k32 = ctypes.windll.kernel32
         k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
@@ -60,38 +81,26 @@ def _acquire_mutex():
         return True
 
 
+def _release_lock(runtime, handle):
+    if os.name != "nt" and isinstance(handle, str):
+        try:
+            os.remove(handle)
+        except Exception:
+            pass
+
+
 def _session_path(runtime) -> str:
     return os.path.join(runtime.home, SESSION_NAME)
 
 
 def wake_existing(runtime, timeout: float = 6.0) -> bool:
-    """通知已运行的实例弹出主窗口（通过 session.json 里的端口与令牌）。"""
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    path = _session_path(runtime)
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        try:
-            if os.path.isfile(path):
-                with open(path, encoding="utf-8") as fh:
-                    info = json.load(fh)
-                port, token = info.get("port"), info.get("token")
-                if port and token:
-                    req = urllib.request.Request(
-                        f"http://127.0.0.1:{port}/api/window/open", data=b"{}",
-                        headers={
-                            "Content-Type": "application/json",
-                            "X-SignPilot-Token": token,
-                            "Host": f"127.0.0.1:{port}",
-                        },
-                        method="POST",
-                    )
-                    with opener.open(req, timeout=3) as r:
-                        if r.status == 200:
-                            return True
-        except Exception:
-            pass
-        time.sleep(0.3)
-    return False
+    """通知已运行的实例弹出主窗口：只写 wake.flag 文件信号，不通过 HTTP/令牌。"""
+    try:
+        with open(_wake_flag_path(runtime), "w", encoding="utf-8") as fh:
+            fh.write(str(time.time()))
+        return True
+    except Exception:
+        return False
 
 
 def _find_edge() -> str:
@@ -140,7 +149,7 @@ def _cloud_ledger_loop(runtime, stop_event, interval_sec: float = 6 * 3600):
 
 def run_desktop(runtime, background: bool = False, open_window: bool = True,
                 autorun: bool = False, port: int = 0) -> int:
-    mutex = _acquire_mutex()
+    mutex = _acquire_mutex(runtime)
     if not mutex:
         if not background:
             wake_existing(runtime)
@@ -256,8 +265,9 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
     state["srv"] = srv
     win_info["url"] = app_url()
     try:
+        # session.json 只保存端口与 pid，绝不写入令牌
         with open(_session_path(runtime), "w", encoding="utf-8") as fh:
-            json.dump({"port": srv.port, "token": srv.token, "pid": os.getpid()}, fh)
+            json.dump({"port": srv.port, "pid": os.getpid()}, fh)
     except Exception:
         pass
 
@@ -310,9 +320,19 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
 
     try:
         while not state["exit"]:
+            if os.path.isfile(_wake_flag_path(runtime)):
+                try:
+                    os.remove(_wake_flag_path(runtime))
+                except Exception:
+                    pass
+                try:
+                    open_main_window()
+                except Exception:
+                    pass
             time.sleep(0.8)
     except KeyboardInterrupt:
         pass
     finally:
         quit_all()
+        _release_lock(runtime, mutex)
     return 0

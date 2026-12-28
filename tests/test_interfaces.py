@@ -1,4 +1,5 @@
 """接口层测试：MCP 协议、本地 HTTP API 安全校验、CLI 冒烟。"""
+import http.client
 import json
 import os
 import subprocess
@@ -190,17 +191,58 @@ class TestHttpApi(RuntimeCase):
         self.assertEqual(code, 200)
         self.assertTrue(json.loads(body)["ok"])
 
+    def _raw_get(self, path, headers=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.srv.port, timeout=10)
+        try:
+            conn.request("GET", path, headers=headers or {})
+            resp = conn.getresponse()
+            body = resp.read().decode("utf-8", "replace")
+            return resp.status, dict(resp.getheaders()), body
+        finally:
+            conn.close()
+
     def test_02_index_and_static(self):
         code, html = http_get(self.base + "/")
         self.assertEqual(code, 200)
-        self.assertIn("window.__SP_TOKEN__", html)
+        self.assertNotIn("window.__SP_TOKEN__", html)
+        self.assertNotIn(self.srv.token, html)
         self.assertIn("SignPilot", html)
         code, js = http_get(self.base + "/app.js")
         self.assertEqual(code, 200)
-        self.assertIn("api(\"/api/state\")", js)
+        self.assertIn('credentials: "same-origin"', js)
+        self.assertIn('api("/api/state")', js)
+        self.assertNotIn("X-SignPilot-Token", js)
+        self.assertNotIn("__SP_TOKEN__", js)
         code, css = http_get(self.base + "/style.css")
         self.assertEqual(code, 200)
         self.assertIn("--brand", css)
+
+    def test_02b_bootstrap_token_sets_httponly_cookie(self):
+        # 错误 token 拒绝
+        code, _h, _b = self._raw_get("/?token=wrong")
+        self.assertEqual(code, 403)
+        # 正确 token：302 到 / 并设置 HttpOnly SameSite=Strict Cookie
+        code, headers, body = self._raw_get("/?token=" + self.srv.token)
+        self.assertEqual(code, 302)
+        self.assertEqual(headers.get("Location"), "/")
+        set_cookie = headers.get("Set-Cookie") or ""
+        self.assertIn("sp_session=", set_cookie)
+        self.assertIn("HttpOnly", set_cookie)
+        self.assertIn("SameSite=Strict", set_cookie)
+        self.assertNotIn(self.srv.token, set_cookie)
+        cookie = set_cookie.split(";", 1)[0]
+        # 无 Cookie/无 header 时 API 仍拒绝
+        code, _ = http_get(self.base + "/api/state")
+        self.assertEqual(code, 403)
+        # 带 Cookie 可访问 API
+        code, body = http_get(self.base + "/api/state", headers={"Cookie": cookie})
+        self.assertEqual(code, 200)
+        self.assertTrue(json.loads(body)["ok"])
+        # 重定向后的页面不含令牌
+        code, html = http_get(self.base + "/", headers={"Cookie": cookie})
+        self.assertEqual(code, 200)
+        self.assertNotIn(self.srv.token, html)
+        self.assertNotIn("__SP_TOKEN__", html)
 
     def _claim(self, ids, code=None):
         payload = {"ids": ids}

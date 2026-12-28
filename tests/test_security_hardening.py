@@ -166,6 +166,16 @@ class TestBuiltinHardening(RuntimeCase):
             text = fh.read()
         self.assertIn('"signpilot.builtin"', text)
 
+    def test_desktop_session_and_wake_do_not_use_token_or_http(self):
+        with open(os.path.join(ROOT, "signpilot", "interfaces", "desktop.py"), encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertIn('json.dump({"port": srv.port, "pid": os.getpid()}, fh)', src)
+        self.assertNotIn('"token": srv.token', src)
+        self.assertNotIn("urllib.request", src)
+        self.assertNotIn("issue_approval", src)
+        self.assertIn("wake.flag", src)
+        self.assertIn("desktop.lock", src)
+
 
 class TestAiPromptRedaction(unittest.TestCase):
     def test_curl_secrets_not_sent_to_third_party(self):

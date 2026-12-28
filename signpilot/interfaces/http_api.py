@@ -23,6 +23,8 @@ class ApiServer:
         self.on_open_window = on_open_window
         self.on_shutdown = on_shutdown
         self.token = secrets.token_urlsafe(32)
+        self.sessions = {}
+        self._sessions_lock = threading.Lock()
         self.httpd = None
         self.port = 0
         self._port_req = port
@@ -97,6 +99,23 @@ class ApiServer:
             def log_message(self, fmt, *args):
                 pass
 
+            def _cookie_session_ok(self) -> bool:
+                raw = self.headers.get("Cookie") or ""
+                now = time.time()
+                for part in raw.split(";"):
+                    if "=" not in part:
+                        continue
+                    k, v = part.strip().split("=", 1)
+                    if k != "sp_session" or not v:
+                        continue
+                    with srv._sessions_lock:
+                        exp = srv.sessions.get(v)
+                        if exp and exp > now:
+                            return True
+                        if exp:
+                            srv.sessions.pop(v, None)
+                return False
+
             def _sec_ok(self) -> bool:
                 host = (self.headers.get("Host") or "").split(":")[0].lower()
                 if host not in ("127.0.0.1", "localhost"):
@@ -108,7 +127,8 @@ class ApiServer:
                         return False
                 if self.path.startswith("/api/"):
                     tok = self.headers.get("X-SignPilot-Token") or ""
-                    if not secrets.compare_digest(tok, srv.token):
+                    header_ok = bool(tok) and secrets.compare_digest(tok, srv.token)
+                    if not header_ok and not self._cookie_session_ok():
                         return False
                 return True
 
@@ -145,6 +165,24 @@ class ApiServer:
                 u = urllib.parse.urlparse(self.path)
                 path = u.path
                 if path in ("/", "/index.html"):
+                    qs = urllib.parse.parse_qs(u.query)
+                    tok = (qs.get("token") or [""])[0]
+                    if tok:
+                        if not secrets.compare_digest(tok, srv.token):
+                            return self._json(403, {"ok": False, "message": "拒绝访问：令牌校验失败"})
+                        sid = secrets.token_urlsafe(32)
+                        now = time.time()
+                        with srv._sessions_lock:
+                            for k in [k for k, v in srv.sessions.items() if v < now]:
+                                srv.sessions.pop(k, None)
+                            srv.sessions[sid] = now + 12 * 3600
+                        self.send_response(302)
+                        self.send_header("Location", "/")
+                        self.send_header("Set-Cookie", f"sp_session={sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200")
+                        self.send_header("Cache-Control", "no-store")
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
                     return self._index()
                 if path == "/style.css":
                     return self._static("style.css", "text/css; charset=utf-8")
@@ -492,10 +530,8 @@ class ApiServer:
                 p = os.path.join(WEB_DIR, "index.html")
                 with open(p, encoding="utf-8") as fh:
                     html = fh.read()
-                inject = (
-                    f'<script>window.__SP_TOKEN__={json.dumps(srv.token)};'
-                    f'window.__SP_VERSION__={json.dumps(__version__)};</script>'
-                )
+                # 页面源码绝不包含任何令牌：会话通过 HttpOnly Cookie 建立
+                inject = f'<script>window.__SP_VERSION__={json.dumps(__version__)};</script>'
                 html = html.replace("</head>", inject + "</head>", 1)
                 data = html.encode("utf-8")
                 self.send_response(200)

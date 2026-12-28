@@ -1,7 +1,6 @@
 (function () {
   "use strict";
 
-  const TOKEN = window.__SP_TOKEN__ || "";
   const $ = (id) => document.getElementById(id);
   const state = {
     data: null, ledger: [], busy: false, mode: "simple",
@@ -49,7 +48,7 @@
   }
 
   async function api(path, body) {
-    const opts = { method: body === undefined ? "GET" : "POST", headers: { "X-SignPilot-Token": TOKEN } };
+    const opts = { method: body === undefined ? "GET" : "POST", credentials: "same-origin", headers: {} };
     if (body !== undefined) {
       opts.headers["Content-Type"] = "application/json";
       opts.body = JSON.stringify(body);
