@@ -62,3 +62,15 @@ flowchart LR
 - Windows：`CryptProtectData` / `CryptUnprotectData`（附带固定熵 `SignPilotVault.v1`），绑定当前 Windows 用户与机器。落盘文件不含明文。
 - 非 Windows：读取环境变量 `SIGNPILOT_VAULT_KEY`（未设置则用本地默认值并打印风险），经 PBKDF2-HMAC-SHA256（60000 次迭代）派生密钥，采用 HMAC-SHA256 计数器流 XOR 加密 + Encrypt-then-MAC 认证。
 - 云端/CI：完全绕过本地文件保险箱，`Vault.get()` **优先读取环境变量** `SIGNPILOT_SECRET_<KEY>`（key 非字母数字替换为 `_` 并转大写），因此 GitHub Secrets 注入的环境变量拥有最高优先级。
+
+
+## 7. 为什么用「登录小窗口 CDP 捕获」而不是直接解密浏览器 Cookie 文件？
+
+Chromium 127+（含新版 Edge / Chrome）引入了两道硬防线：
+1. **Cookies SQLite 独占文件锁**：浏览器运行时普通进程复制该数据库会 `Permission denied`。
+2. **v20 App-Bound Encryption**：Cookie 解密密钥的第二层由浏览器安装目录内的官方 COM 服务校验调用进程路径，第三方进程无法在不被拦截的情况下直接解密。
+
+SignPilot 的做法是**让浏览器自己交出钥匙**：在独立目录 `login-profile` 下以 `--remote-debugging-port=0` 启动官方 Edge，用户登录后通过官方 DevTools 协议 `Storage.getCookies` 读取目标域名 Cookie（HttpOnly、v20 全部天然可读）。随后：
+- 登录完成后通过 `Browser.close` 优雅关闭小窗口；
+- 专用 profile 的残留实例统一通过 `DevToolsActivePort` 文件定位并用 CDP `Browser.close` 清理，不读进程命令行、不按窗口标题猜测、绝不使用 `taskkill /IM msedge.exe` 触碰个人浏览器；
+- 纯标准库实现了 RFC6455 WebSocket 客户端（`cdp_client.py`），零第三方依赖。

@@ -185,8 +185,9 @@ class Runner:
                 "total": len(results),
             }
             self.emit({"type": "batch_done", "mode": mode, "summary": summary, "auto_exit": auto_exit})
-            if mode == "claim" and self.notify_fn and (cfg.get("notify_on_run") or auto_exit):
+            if mode == "claim" and self.notify_fn:
                 try:
+                    # 通知策略（总是/仅失败/仅新领/关闭）统一由 notify.should_notify 决定
                     self.notify_fn(results)
                 except Exception as exc:
                     self._log(f"推送失败：{exc}", "warn")

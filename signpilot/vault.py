@@ -9,26 +9,11 @@ import threading
 import secrets as _secrets
 
 from . import VAULT_PATH, ensure_dirs
-
-
-class _DATA_BLOB(ctypes.Structure):
-    _fields_ = [("cbData", ctypes.c_ulong), ("pbData", ctypes.POINTER(ctypes.c_byte))]
+from .crypto import _dpapi_call
 
 
 def _dpapi(data: bytes, protect: bool) -> bytes:
-    blob_in = _DATA_BLOB(len(data), ctypes.cast(ctypes.create_string_buffer(data), ctypes.POINTER(ctypes.c_byte)))
-    blob_out = _DATA_BLOB()
-    crypt32 = ctypes.windll.crypt32
-    fn = crypt32.CryptProtectData if protect else crypt32.CryptUnprotectData
-    entropy = ctypes.create_string_buffer(b"SignPilotVault.v1")
-    eblob = _DATA_BLOB(len(entropy.raw), ctypes.cast(entropy, ctypes.POINTER(ctypes.c_byte)))
-    ok = fn(ctypes.byref(blob_in), None, ctypes.byref(eblob), None, None, 0, ctypes.byref(blob_out))
-    if not ok:
-        raise OSError("DPAPI 加解密失败")
-    try:
-        return ctypes.string_at(blob_out.pbData, blob_out.cbData)
-    finally:
-        ctypes.windll.kernel32.LocalFree(blob_out.pbData)
+    return _dpapi_call(data, protect, b"SignPilotVault.v1")
 
 
 def _stream_xor(data: bytes, key: bytes, nonce: bytes) -> bytes:
@@ -72,13 +57,18 @@ class Vault:
         return _stream_xor(cipher, key, nonce)
 
     def _read_all(self) -> dict:
+        """读取全部密钥。文件存在但解密失败时抛出异常，绝不返回空 dict 导致后续写入覆盖丢失原数据。"""
         if not os.path.isfile(self.path):
             return {}
-        try:
-            with open(self.path, "rb") as fh:
-                return json.loads(self._decrypt(fh.read()).decode("utf-8"))
-        except Exception:
+        with open(self.path, "rb") as fh:
+            raw = fh.read()
+        if not raw.strip():
             return {}
+        try:
+            data = json.loads(self._decrypt(raw).decode("utf-8"))
+            return data if isinstance(data, dict) else {}
+        except Exception as exc:
+            raise RuntimeError(f"保险箱读取失败（可能是其他程序占用或密钥环境不匹配）：{exc}") from exc
 
     def _write_all(self, data: dict):
         ensure_dirs()

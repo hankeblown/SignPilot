@@ -202,26 +202,43 @@ def aes_gcm_decrypt(key, nonce, sealed, aad=b""):
     return bytes(out)
 
 
-def dpapi_unprotect(data):
-    """调用当前用户 Windows DPAPI CryptUnprotectData。"""
+class _DPAPI_BLOB(ctypes.Structure):
+    _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_byte))]
+
+
+def _dpapi_call(data: bytes, protect: bool, entropy: bytes = None) -> bytes:
     if os.name != "nt":
         raise OSError("DPAPI 仅支持 Windows")
-
-    class DATA_BLOB(ctypes.Structure):
-        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_byte))]
-
-    fun = ctypes.windll.crypt32.CryptUnprotectData
-    fun.argtypes = [ctypes.POINTER(DATA_BLOB), wintypes.LPCWSTR, ctypes.POINTER(DATA_BLOB),
-                    ctypes.c_void_p, wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(DATA_BLOB)]
+    fun = ctypes.windll.crypt32.CryptProtectData if protect else ctypes.windll.crypt32.CryptUnprotectData
+    # 每次调用现设 argtypes，防止其他模块改写同一函数指针对象导致冲突
+    fun.argtypes = [ctypes.POINTER(_DPAPI_BLOB), wintypes.LPCWSTR, ctypes.POINTER(_DPAPI_BLOB),
+                    ctypes.c_void_p, wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(_DPAPI_BLOB)]
     fun.restype = wintypes.BOOL
-    in_blob = DATA_BLOB(len(data), (ctypes.c_byte * len(data)).from_buffer_copy(data))
-    out_blob = DATA_BLOB()
-    if not fun(ctypes.byref(in_blob), None, None, None, None, 0, ctypes.byref(out_blob)):
-        raise OSError("CryptUnprotectData 失败")
+    buf = (ctypes.c_byte * len(data)).from_buffer_copy(data)
+    in_blob = _DPAPI_BLOB(len(data), buf)
+    out_blob = _DPAPI_BLOB()
+    eb = None
+    p_eb = None
+    if entropy is not None:
+        ebuf = (ctypes.c_byte * len(entropy)).from_buffer_copy(entropy)
+        eb = _DPAPI_BLOB(len(entropy), ebuf)
+        p_eb = ctypes.byref(eb)
+    if not fun(ctypes.byref(in_blob), None, p_eb, None, None, 0, ctypes.byref(out_blob)):
+        raise OSError("DPAPI 加解密失败")
     try:
         return ctypes.string_at(out_blob.pbData, out_blob.cbData)
     finally:
         ctypes.windll.kernel32.LocalFree(out_blob.pbData)
+
+
+def dpapi_protect(data):
+    """DPAPI 加密（当前用户）。"""
+    return _dpapi_call(data, True, None)
+
+
+def dpapi_unprotect(data):
+    """调用当前用户 Windows DPAPI CryptUnprotectData。"""
+    return _dpapi_call(data, False, None)
 
 
 def chromium_v10_decrypt(blob, key):

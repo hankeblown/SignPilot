@@ -499,48 +499,73 @@
   // ---------------- 通知和定时 ----------------
   function syncSettingsControls() {
     const c = state.config || {};
+    if (document.activeElement !== $("notifyMode")) $("notifyMode").value = c.notify_mode || "always";
     if (document.activeElement !== $("notifyType")) $("notifyType").value = c.notify_type || "custom";
-    if (document.activeElement !== $("notifyOnRun")) $("notifyOnRun").checked = !!c.notify_on_run;
+    if (document.activeElement !== $("desktopToast")) $("desktopToast").checked = c.desktop_toast !== false;
+    if (document.activeElement !== $("webhookEnabled")) $("webhookEnabled").checked = c.webhook_enabled !== false;
     if (document.activeElement !== $("schedEnabled")) $("schedEnabled").checked = !!c.schedule_enabled;
     if (document.activeElement !== $("schedTime")) $("schedTime").value = c.schedule_time || "09:05";
+    if (document.activeElement !== $("schedTimes")) $("schedTimes").value = c.schedule_times || "";
+    if (document.activeElement !== $("schedCatchup")) $("schedCatchup").checked = c.schedule_catchup !== false;
+    if (document.activeElement !== $("autostartChk")) $("autostartChk").checked = !!state.autostart;
     if (document.activeElement !== $("aiBaseUrl")) $("aiBaseUrl").value = c.ai_base_url || "";
     if (document.activeElement !== $("aiModel")) $("aiModel").value = c.ai_model || "";
     if ($("autoExitChk") && document.activeElement !== $("autoExitChk")) $("autoExitChk").checked = c.auto_exit !== false;
+    $("nextRunText").textContent = (state.schedule_next && state.schedule_next.text !== "定时未开启")
+      ? ("下次执行：" + state.schedule_next.next_text) : "定时未开启（开启后在这里看下次几点跑）";
   }
 
   async function saveNotifyCore() {
     const w = $("notifyWebhook").value.trim();
     if (w) {
-      // 统一存到 notify.webhook 一个键，后端按 URL 自动识别渠道；云端只需一个 NOTIFY_WEBHOOK Secret
       const vr = await api("/api/vault", { key: "notify.webhook", value: w });
       if (!vr.ok) throw new Error(vr.message || "地址保存失败");
     }
     const nt = $("notifyType").value;
-    await api("/api/config", { notify_type: nt, notify_on_run: $("notifyOnRun").checked });
+    const desktopOn = $("desktopToast").checked || nt === "desktop";
+    await api("/api/config", {
+      notify_type: nt, notify_mode: $("notifyMode").value,
+      desktop_toast: desktopOn, webhook_enabled: $("webhookEnabled").checked && nt !== "desktop",
+    });
     $("notifyWebhook").value = "";
   }
 
   $("btnSaveNotify").onclick = async () => {
-    try { await saveNotifyCore(); showInline("notifyMsg", "已保存。", "ok"); }
+    try { await saveNotifyCore(); showInline("notifyMsg", "✅ 通知设置已保存，下一次定时跑就会按这个规则来。", "ok"); }
     catch (e) { showInline("notifyMsg", e.message, "err"); }
   };
   $("btnSaveTestNotify").onclick = async () => {
     try {
+      const savedMode = $("notifyMode").value;
       await saveNotifyCore();
-      showInline("notifyMsg", "正在发测试消息…", "ok");
+      showInline("notifyMsg", "正在发测试消息（测试不受通知策略限制，一定会发）…", "ok");
       const r = await api("/api/notify/test", {});
-      if (r.ok) showInline("notifyMsg", "✅ 测试消息已发出！去看看手机或电脑右下角收到没有。", "ok");
-      else showInline("notifyMsg", "没发出去：" + (r.message || "请检查地址是否完整、能不能正常打开") + "（如果是只选电脑弹窗，测试弹窗已尝试触发）", "err");
+      if (r.ok) showInline("notifyMsg", "✅ 测试消息已发出！去看看电脑右下角或手机收到没有。", "ok");
+      else showInline("notifyMsg", "没发出去：" + (r.message || "请检查推送地址") + "（如果你勾了电脑弹窗，桌面上已经弹了）", "err");
     } catch (e) { showInline("notifyMsg", e.message, "err"); }
   };
 
-  // 定时器一改即存
-  async function saveSchedAuto() {
-    await api("/api/config", { schedule_enabled: $("schedEnabled").checked, schedule_time: $("schedTime").value || "09:05" });
-    toast("定时已自动保存");
-  }
-  $("schedEnabled").onchange = saveSchedAuto;
-  $("schedTime").onchange = saveSchedAuto;
+  $("btnSaveSchedAll").onclick = async () => {
+    try {
+      await api("/api/config", {
+        schedule_enabled: $("schedEnabled").checked,
+        schedule_times: $("schedTimes").value.trim(),
+        schedule_time: ($("schedTimes").value.split(",")[0] || $("schedTime").value || "09:05").trim(),
+        schedule_catchup: $("schedCatchup").checked,
+      });
+      await api("/api/autostart", { enabled: $("autostartChk").checked });
+      await refresh();
+      showInline("schedMsg", $("schedEnabled").checked
+        ? "✅ 定时已保存。就算你关掉这个窗口，软件也会在右下角托盘继续准时跑；彻底退出请点右上角「退出」。"
+        : "✅ 设置已保存（当前定时处于关闭状态，开机自启开关也已同步）。", "ok");
+    } catch (e) { showInline("schedMsg", "保存失败：" + e.message, "err"); }
+  };
+
+  $("btnRunScheduleNow").onclick = async () => {
+    // 后台静默跑全部已启用平台（不受窗口自动退出影响，按通知策略推送）
+    showInline("schedMsg", "正在后台按定时规则跑一遍全部启用平台，跑完看右上角通知和「领积分」页结果…", "ok");
+    runIds(null, "claim", false);
+  };
 
   $("btnSaveAiCfg").onclick = async () => {
     await api("/api/config", { ai_base_url: $("aiBaseUrl").value.trim(), ai_model: $("aiModel").value.trim() });
@@ -627,6 +652,254 @@
     const r = await api("/api/export", {});
     toast(r.ok ? `已导出到 ${r.path}` : "导出失败", !r.ok);
   };
+
+  // ---------------- 本机 AI 工具扫描 ----------------
+  let lastAgentScan = null;
+
+  function supportLabel(s) {
+    return s === "native" ? '<span class="tag key-ok">内置直接支持领</span>'
+         : s === "url" ? '<span class="tag local">可用网址试试自动检测</span>'
+         : '<span class="tag">无每日签到活动</span>';
+  }
+
+  function renderAgentRows(scanData, checkResults) {
+    const box = $("agentScanBody");
+    box.style.display = "";
+    if (!scanData.installed.length) {
+      box.innerHTML = '<div class="desc" style="margin-bottom:8px;">没扫描到常见的第三方 AI 工具（如果你只装了内置支持的软件，看下方提示）。</div>';
+    } else {
+      box.innerHTML = scanData.installed.map((a, i) => {
+        let stHtml = "";
+        let btnHtml = "";
+        if (a.support === "native" && a.recipe_id) {
+          const r = checkResults && checkResults[a.recipe_id];
+          if (r) {
+            const cls = r.status === "ALREADY" ? "st-ALREADY" : r.status === "READY" ? "st-READY" : r.status === "CLAIMED" ? "st-CLAIMED" : "st-FAILED";
+            const label = r.status === "ALREADY" ? "今天已领过" : r.status === "READY" ? "今天可以领！" : (r.message || "暂不可领");
+            stHtml = `<span class="status-chip ${cls}" style="min-width:86px;" title="${esc(r.message)}">${esc(label.slice(0, 18))}</span>`;
+          } else {
+            stHtml = '<span class="status-chip">正在查询…</span>';
+          }
+          btnHtml = `<button class="btn btn-sm" data-agent-recipe="${esc(a.recipe_id)}">去领积分</button>`;
+        } else if (a.support === "url") {
+          stHtml = '<span class="s-st" style="font-size:11.5px;color:var(--text-2);">未内置，试试网址检测</span>';
+          btnHtml = `<button class="btn btn-sm btn-primary" data-agent-url="${esc(a.points_url)}">自动检测</button>`;
+        } else {
+          stHtml = '<span class="s-st" style="font-size:11.5px;color:var(--muted);">不参与签到</span>';
+        }
+        return `<div class="agent-row">
+          <div class="agent-badge" style="background:${esc(a.color || "#2563eb")}">${esc(a.name.slice(0, 1))}</div>
+          <div class="agent-main"><b>${esc(a.name)}</b> ${supportLabel(a.support)}<div class="sub">${esc(a.evidence)} · ${esc(a.note || "")}</div></div>
+          ${stHtml} ${btnHtml}
+        </div>`;
+      }).join("");
+    }
+    // 本机内置但未安装检测到的项只在列表为空时给一句提示
+    if (!scanData.installed.length && scanData.missing_builtin.length) {
+      box.innerHTML += `<div class="desc" style="margin-bottom:0;">内置支持的 ${scanData.missing_builtin.map(x => esc(x.name)).join("、")} 当前未安装客户端；装上登录后直接就能领。</div>`;
+    }
+    box.querySelectorAll("[data-agent-recipe]").forEach((b) => {
+      b.onclick = () => {
+        const rid = b.getAttribute("data-agent-recipe");
+        const c = document.querySelector(`.card[data-rid="${CSS.escape(rid)}"]`);
+        if (c) c.scrollIntoView({ behavior: "smooth", block: "center" });
+      };
+    });
+    box.querySelectorAll("[data-agent-url]").forEach((b) => {
+      b.onclick = () => {
+        $("urlDetectInput").value = b.getAttribute("data-agent-url");
+        switchTab("studio");
+        runUrlDetect();
+      };
+    });
+  }
+
+  $("btnScanAgents").onclick = async () => {
+    $("btnScanAgents").disabled = true;
+    $("btnScanAgents").textContent = "正在扫描本机…";
+    try {
+      const r = await api("/api/agents/scan", {});
+      lastAgentScan = r;
+      renderAgentRows(r, null);
+      $("btnScanAgents").textContent = "重新扫描";
+      const nativeIds = r.installed.filter((a) => a.support === "native" && a.recipe_id).map((a) => a.recipe_id);
+      if (nativeIds.length) {
+        // 并发只读查询能否领取（只查不领）
+        const chk = await api("/api/agents/check", { ids: nativeIds });
+        renderAgentRows(r, chk.results || {});
+      }
+    } catch (e) {
+      toast("扫描失败：" + e.message, true);
+      $("btnScanAgents").textContent = "扫描本机 AI 工具";
+    } finally {
+      $("btnScanAgents").disabled = false;
+    }
+  };
+
+  // ---------------- 粘贴网址自动检测 ----------------
+  let lastUrlReport = null;
+  let selectedCandIdx = 0;
+
+  async function runUrlDetect() {
+    const url = $("urlDetectInput").value.trim();
+    if (!url) {
+      showInline("urlDetectMsg", "先把网站地址粘贴到上面的框里。", "err");
+      return;
+    }
+    $("btnUrlDetect").disabled = true;
+    $("btnUrlDetect").textContent = "正在自动检测…";
+    $("urlDetectResult").style.display = "none";
+    showInline("urlDetectMsg", "正在从浏览器读取该网站登录 Cookie 并分析签到接口（约 10～25 秒，请稍等）…", "ok");
+    try {
+      const r = await api("/api/url/detect", { url, try_claim: $("urlTryClaim").checked });
+      if (!r.ok) {
+        showInline("urlDetectMsg", r.message || "检测失败", "err");
+        return;
+      }
+      lastUrlReport = r;
+      selectedCandIdx = 0;
+      showInline("urlDetectMsg", r.message, r.options && r.options.length ? "ok" : "err");
+      if (r.options && r.options.length) renderUrlOptions();
+    } catch (e) {
+      showInline("urlDetectMsg", "检测超时或出错：" + e.message + "。也可以试试下面的「粘贴一条网络请求」精准方式。", "err");
+    } finally {
+      $("btnUrlDetect").disabled = false;
+      $("btnUrlDetect").textContent = "不弹窗直接试";
+    }
+  }
+
+  // 主推：弹登录小窗口自动抓取 Cookie 并检测接口（含 HttpOnly Cookie）
+  let loginPollTimer = null;
+  let currentLoginTask = null;
+
+  async function startLoginAutoDetect() {
+    const url = $("urlDetectInput").value.trim();
+    if (!url) {
+      showInline("urlDetectMsg", "先把网站地址粘贴到上面的框里（例如 https://...）。", "err");
+      return;
+    }
+    $("btnLoginAuto").disabled = true;
+    $("btnLoginAuto").textContent = "小窗口运行中…";
+    $("urlDetectResult").style.display = "none";
+    try {
+      const r = await api("/api/url/auto_login", { url, try_claim: $("urlTryClaim").checked });
+      if (!r.ok) {
+        showInline("urlDetectMsg", r.message || "启动失败", "err");
+        return;
+      }
+      currentLoginTask = r.task_id;
+      showInline("urlDetectMsg", "登录小窗口已打开！请在里面登录后稍等，软件会自动检测…", "ok");
+      // 显示取消按钮
+      const cancelBtn = document.createElement("button");
+      cancelBtn.className = "btn btn-sm";
+      cancelBtn.id = "btnCancelLoginTask";
+      cancelBtn.textContent = "关闭登录小窗口";
+      $("urlDetectMsg").after(cancelBtn);
+      cancelBtn.onclick = async () => {
+        if (currentLoginTask) await api("/api/url/cancel", { task_id: currentLoginTask });
+        clearInterval(loginPollTimer);
+        cancelBtn.remove();
+        $("btnLoginAuto").disabled = false;
+        $("btnLoginAuto").textContent = "弹登录小窗口，自动检测";
+      };
+
+      clearInterval(loginPollTimer);
+      loginPollTimer = setInterval(async () => {
+        try {
+          const st = await api("/api/url/auto_status?task_id=" + encodeURIComponent(currentLoginTask));
+          const t = st.task || {};
+          if (t.status === "running") {
+            $("urlDetectMsg").textContent = t.message || "正在检测中…";
+            return;
+          }
+          clearInterval(loginPollTimer);
+          const cb = $("btnCancelLoginTask");
+          if (cb) cb.remove();
+          $("btnLoginAuto").disabled = false;
+          $("btnLoginAuto").textContent = "弹登录小窗口，自动检测";
+          if (t.status === "done" && t.result) {
+            lastUrlReport = t.result;
+            selectedCandIdx = 0;
+            showInline("urlDetectMsg", "✅ " + (t.message || "检测成功！点下面按钮添加即可"), "ok");
+            renderUrlOptions();
+          } else {
+            showInline("urlDetectMsg", t.message || "没有检测到结果", "err");
+          }
+        } catch (e) { /* 网络瞬时抖动忽略，下一轮重试 */ }
+      }, 1500);
+    } catch (e) {
+      showInline("urlDetectMsg", "启动登录小窗口失败：" + e.message, "err");
+    } finally {
+      if (!loginPollTimer) {
+        $("btnLoginAuto").disabled = false;
+        $("btnLoginAuto").textContent = "弹登录小窗口，自动检测";
+      }
+    }
+  }
+
+  $("btnLoginAuto").onclick = startLoginAutoDetect;
+
+  function renderUrlOptions() {
+    const r = lastUrlReport;
+    const box = $("urlDetectResult");
+    box.style.display = "";
+    let html = `<div style="font-weight:500;font-size:13px;">识别到网站：<b>${esc(r.site_name)}</b>（找到 ${r.options.length} 个疑似签到接口，选一个添加即可）</div>
+      <div class="cand-list">`;
+    r.options.forEach((o, i) => {
+      html += `<label class="cand-item ${i === selectedCandIdx ? "sel" : ""}" data-cand-idx="${i}">
+        <div><input type="radio" name="candRadio" value="${i}" ${i === selectedCandIdx ? "checked" : ""} /> <b>${esc(o.method)}</b> <code>${esc(o.path)}</code></div>
+        <div class="desc" style="margin:4px 0 0;">${esc(o.note)}</div>
+        ${o.sample ? `<pre>${esc(o.sample)}</pre>` : ""}
+      </label>`;
+    });
+    html += `</div>
+      <div style="margin-top:12px;display:flex;gap:8px;align-items:center;">
+        <input id="urlCustomName" class="search" style="width:220px;" placeholder="平台显示名：${esc(r.site_name)}" />
+        <button class="btn btn-primary btn-big" id="btnSaveUrlRecipe">添加这个平台${$("urlTryClaim").checked ? "并去领一次" : ""}</button>
+      </div>
+      <div class="inline-msg" id="urlSaveMsg"></div>`;
+    box.innerHTML = html;
+    box.querySelectorAll("[data-cand-idx]").forEach((el) => {
+      el.onclick = () => {
+        selectedCandIdx = parseInt(el.getAttribute("data-cand-idx"), 10);
+        renderUrlOptions();
+      };
+    });
+    $("btnSaveUrlRecipe").onclick = saveUrlSelection;
+  }
+
+  async function saveUrlSelection() {
+    const r = lastUrlReport;
+    if (!r || !r.options.length) return;
+    const opt = r.options[selectedCandIdx];
+    const btn = $("btnSaveUrlRecipe");
+    btn.disabled = true;
+    btn.textContent = "正在保存…";
+    try {
+      const res = await api("/api/url/save", {
+        session_token: r.session_token, spec_id: opt.spec_id,
+        yaml: opt.yaml, name: $("urlCustomName").value.trim(),
+      });
+      if (!res.ok) {
+        showInline("urlSaveMsg", friendlyImportError(res.message), "err");
+        btn.disabled = false; btn.textContent = "添加这个平台";
+        return;
+      }
+      toast("已添加「" + (r.site_name) + "」");
+      await refresh();
+      switchTab("tasks");
+      setTimeout(() => {
+        const c = document.querySelector(`.card[data-rid="${CSS.escape(res.recipe_id)}"]`);
+        if (c) { c.classList.add("highlight"); c.scrollIntoView({ behavior: "smooth", block: "center" }); }
+        if ($("urlTryClaim").checked) runIds([res.recipe_id], "claim", false);
+      }, 200);
+    } catch (e) {
+      showInline("urlSaveMsg", e.message, "err");
+      btn.disabled = false; btn.textContent = "添加这个平台";
+    }
+  }
+
+  $("btnUrlDetect").onclick = runUrlDetect;
 
   $("verTag").textContent = "v" + (window.__SP_VERSION__ || "1.0.0");
   refresh();

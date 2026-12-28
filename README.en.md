@@ -19,7 +19,10 @@ Paste a cURL command → get a secret-free shareable YAML recipe → run it loca
 
 Most check-in tools either hardcode cookies into plain-text config files or require a heavy Docker/QingLong stack. SignPilot separates **secrets** from **recipes**:
 
-- **Copy-paste onboarding (no code/YAML needed)**: Open "添加新平台" (Add platform) — 3 illustrated steps on screen. Paste and click once; Cookie is extracted into the DPAPI vault. YAML source and AI options stay collapsed for developers who want them. Cookie/Authorization/Token values are extracted into an encrypted **DPAPI vault** and replaced with `{{vault.key}}` placeholders.
+- **Local AI agent scanner**: Scans installed AI clients and coding extensions (WorkBuddy, Trae, Qoder, CodeBuddy, Cursor, Claude Code, Cline, Kiro, etc.) and checks whether built-in platforms are claimable today (read-only).
+- **Paste-URL auto setup via a login popup**: Paste a site URL — SignPilot opens an isolated Edge login window, you sign in once, it grabs cookies (including HttpOnly, immune to Chrome v20 app-bound encryption and file locks) via official CDP, discovers sign-in APIs from JS bundles (ignoring SPA fallback HTML), verifies once, closes the popup, and adds the recipe. cURL paste remains as a fallback.
+- **Advanced notifications & background scheduling**: Notify modes (always / on failure / on new points / off), multiple daily times, catch-up on missed runs, tray-resident silent background mode (`--background`), registry autostart, and double-click to wake the main window from background.
+- **Copy-paste onboarding (fallback)**: Open "添加新平台" (Add platform) — 3 illustrated steps on screen. Paste and click once; Cookie is extracted into the DPAPI vault. YAML source and AI options stay collapsed for developers who want them. Cookie/Authorization/Token values are extracted into an encrypted **DPAPI vault** and replaced with `{{vault.key}}` placeholders.
 - **Zero runtime dependencies**: Pure Python 3.10+ standard library. Desktop UI runs in an isolated Edge `--app` window (no extension sync, no personal browser popups).
 - **Three ways to run**:
   - **Desktop**: Click once, verify results, auto-exit with a cancellable countdown. Ships with built-in local adapters for WorkBuddy, Trae CN, and Qoder CN (reads local login state automatically).

@@ -309,3 +309,22 @@ details.fold[open] summary { border-bottom: 1px solid var(--border); color: var(
 .secret-row .s-name { font-family: Consolas, monospace; font-weight: 600; color: var(--accent); background: var(--accent-soft); border: none; padding: 4px 10px; border-radius: 6px; cursor: pointer; min-width: 210px; text-align: left; }
 .secret-row .s-desc { flex: 1; color: var(--text-2); }
 .secret-row .s-st { font-size: 11px; color: var(--muted); }
+
+/* v1.2 Agent 扫描 + URL 自动检测 + 定时增强 */
+.agent-scan-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); padding: 13px 16px; margin-bottom: 14px; }
+.agent-scan-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.agent-scan-head b { font-size: 13px; display: block; }
+.agent-scan-head span { font-size: 11.5px; color: var(--muted); margin-top: 3px; display: block; }
+.url-detect-row { display: flex; gap: 10px; }
+.url-detect-row input { flex: 1; }
+.agent-row { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 6px; background: var(--surface-2); font-size: 12px; }
+.agent-row:last-child { margin-bottom: 0; }
+.agent-badge { width: 30px; height: 30px; border-radius: 7px; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 14px; flex-shrink: 0; }
+.agent-main { flex: 1; min-width: 0; }
+.agent-main b { font-size: 12.5px; }
+.agent-main .sub { color: var(--muted); font-size: 11px; margin-top: 2px; }
+.next-run-pill { display: inline-block; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 500; padding: 6px 11px; border-radius: 99px; }
+.cand-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.cand-item { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: var(--surface-2); cursor: pointer; }
+.cand-item.sel { border-color: var(--accent); background: var(--accent-soft); }
+.cand-item pre { margin-top: 6px; font-size: 11px; background: var(--surface); color: var(--text-2); padding: 7px 9px; border-radius: 6px; overflow-x: auto; white-space: pre-wrap; }

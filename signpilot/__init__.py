@@ -32,13 +32,17 @@ DEFAULT_CONFIG = {
     "schedule_enabled": False,
     "schedule_time": "09:05",
     "minutes_per_platform": 1.5,
-    "notify_on_run": False,
+    "notify_on_run": True,
+    "notify_mode": "always",
     "notify_type": "custom",
     "ai_base_url": "",
     "ai_model": "",
     "disabled": [],
     "recipe_enabled": {},
     "hide_tip": False,
+    "schedule_times": "",
+    "schedule_catchup": True,
+    "webhook_enabled": True,
 }
 
 

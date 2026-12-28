@@ -1,17 +1,19 @@
-"""SignPilot 桌面入口：隔离的 Edge --app 容器（不弹个人浏览器/扩展同步）+ 本地加密 API 服务。
+"""SignPilot 桌面与后台主入口。
 
-进程清理采用 Windows Job Object（KILL_ON_JOB_CLOSE）+ 精确窗口根 PID taskkill，
-不依赖 PowerShell，也绝不触碰用户个人浏览器进程树。
+形态：
+1. 桌面模式（默认）：打开隔离 Edge --app 窗口 + 右下角系统托盘。开启定时后关闭窗口退到托盘继续跑，不弹窗打扰。
+2. 后台模式（--background）：不弹窗口，只起本地服务、托盘图标与定时器；双击桌面图标可随时唤醒主窗口。
 """
 import argparse
 import ctypes
+import json
 import os
 import subprocess
 import sys
 import time
 from ctypes import wintypes
 
-from signpilot import APP_TITLE, VERSION, ensure_dirs
+from signpilot import APP_TITLE, VERSION, DATA_DIR, ensure_dirs
 from signpilot.config import load_config
 from signpilot.notify import send_notification
 from signpilot.registry import Registry
@@ -19,23 +21,24 @@ from signpilot.runner import Runner
 from signpilot.scheduler import DailyScheduler
 from signpilot.server import ApiServer
 from signpilot.storage import Storage
+from signpilot.tray import TrayIcon
 from signpilot.vault import Vault
 
 MUTEX_NAME = "SignPilot_SingleInstance_v1"
 EDGE_PROFILE = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "SignPilot", "edge-profile")
 NO_WINDOW = 0x08000000
+SESSION_FILE = os.path.join(DATA_DIR, "runtime_session.json")
 
 
 def _is_app_window_title(title: str) -> bool:
-    # --app 窗口标题为页面 <title>；个人浏览器窗口总是以 "- Microsoft Edge" 结尾
     return "SignPilot" in title and not title.strip().endswith("Microsoft Edge")
 
 
-def _enum_app_window_pids() -> list:
+def _enum_app_windows() -> list:
     if os.name != "nt":
         return []
     user32 = ctypes.windll.user32
-    pids = []
+    hwnds = []
 
     @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
     def cb(hwnd, _):
@@ -47,13 +50,21 @@ def _enum_app_window_pids() -> list:
                 cls = ctypes.create_unicode_buffer(64)
                 user32.GetClassNameW(hwnd, cls, 64)
                 if _is_app_window_title(buf.value) and cls.value.startswith("Chrome_WidgetWin"):
-                    pid = wintypes.DWORD()
-                    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-                    if pid.value and pid.value not in pids:
-                        pids.append(pid.value)
+                    hwnds.append(hwnd)
         return True
 
     user32.EnumWindows(cb, 0)
+    return hwnds
+
+
+def _enum_app_window_pids() -> list:
+    user32 = ctypes.windll.user32
+    pids = []
+    for h in _enum_app_windows():
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+        if pid.value and pid.value not in pids:
+            pids.append(pid.value)
     return pids
 
 
@@ -63,7 +74,6 @@ def _kill_tree_pid(pid: int):
 
 
 def _kill_orphan_app_windows():
-    """兜底清理残留的 SignPilot 独立窗口进程树（不影响标题以 Microsoft Edge 结尾的个人浏览器）。"""
     for pid in _enum_app_window_pids():
         try:
             _kill_tree_pid(pid)
@@ -72,8 +82,6 @@ def _kill_orphan_app_windows():
 
 
 class KillJob:
-    """把启动的 Edge 挂入 Windows Job：应用退出时整个进程树一起终止，杜绝孤儿窗口。"""
-
     def __init__(self):
         self.handle = None
         if os.name != "nt":
@@ -100,14 +108,13 @@ class KillJob:
                         ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
 
         info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
-        info.BasicLimitInformation.LimitFlags = 0x00002000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        ok = k.SetInformationJobObject(h, 9, ctypes.byref(info), ctypes.sizeof(info))  # JobObjectExtendedLimitInformation=9
-        if ok:
+        info.BasicLimitInformation.LimitFlags = 0x00002000
+        if k.SetInformationJobObject(h, 9, ctypes.byref(info), ctypes.sizeof(info)):
             self.handle = h
         else:
             k.CloseHandle(h)
 
-    def assign(self, proc: subprocess.Popen):
+    def assign(self, proc):
         if self.handle and proc is not None:
             try:
                 ctypes.windll.kernel32.AssignProcessToJobObject(self.handle, int(proc._handle))
@@ -124,34 +131,18 @@ class KillJob:
             self.handle = None
 
 
-def _focus_existing_window() -> bool:
-    if os.name != "nt":
-        return False
+def _focus_window(hwnd) -> bool:
     user32 = ctypes.windll.user32
-    found = []
-
-    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
-    def enum_cb(hwnd, lparam):
-        if user32.IsWindowVisible(hwnd):
-            n = user32.GetWindowTextLengthW(hwnd)
-            if n > 0:
-                buf = ctypes.create_unicode_buffer(n + 1)
-                user32.GetWindowTextW(hwnd, buf, n + 1)
-                if _is_app_window_title(buf.value):
-                    found.append(hwnd)
-        return True
-
-    user32.EnumWindows(enum_cb, 0)
-    if found:
-        h = found[0]
-        user32.ShowWindow(h, 9)  # SW_RESTORE
-        user32.SetForegroundWindow(h)
+    if hwnd:
+        user32.ShowWindow(hwnd, 9)
+        user32.SetForegroundWindow(hwnd)
         return True
     return False
 
 
-def _window_open() -> bool:
-    return bool(_enum_app_window_pids())
+def _focus_existing_window() -> bool:
+    hwnds = _enum_app_windows()
+    return _focus_window(hwnds[0]) if hwnds else False
 
 
 def _find_edge() -> str:
@@ -165,10 +156,36 @@ def _find_edge() -> str:
     return ""
 
 
+def _wake_running_instance(timeout_sec: float = 8.0) -> bool:
+    """已有实例常驻后台时，通过 runtime_session.json 携带令牌通知它弹出主窗口。"""
+    opener = __import__("urllib.request", fromlist=["build_opener"]).build_opener(
+        __import__("urllib.request", fromlist=["ProxyHandler"]).ProxyHandler({}))
+    deadline = time.time() + timeout_sec
+    while time.time() < deadline:
+        try:
+            if os.path.isfile(SESSION_FILE):
+                with open(SESSION_FILE, encoding="utf-8") as fh:
+                    info = json.load(fh)
+                port, token = info.get("port"), info.get("token")
+                if port and token:
+                    req = __import__("urllib.request", fromlist=["Request"]).Request(
+                        f"http://127.0.0.1:{port}/api/open_window", data=b"{}",
+                        headers={"Content-Type": "application/json", "X-SignPilot-Token": token,
+                                 "Host": f"127.0.0.1:{port}"}, method="POST")
+                    with opener.open(req, timeout=4) as r:
+                        if r.status == 200:
+                            return True
+        except Exception:
+            pass
+        time.sleep(0.4)
+    return False
+
+
 def main():
     parser = argparse.ArgumentParser(description=APP_TITLE)
-    parser.add_argument("--autorun", action="store_true", help="启动后立即领取，完成后自动倒计时退出")
-    parser.add_argument("--no-browser", action="store_true", help="仅启动本地服务与定时器，不打开窗口（调试用）")
+    parser.add_argument("--autorun", action="store_true", help="启动后立即领取（不弹窗时用后台模式跑）")
+    parser.add_argument("--background", action="store_true", help="后台静默模式：不自动打开窗口，驻留右下角托盘与定时器")
+    parser.add_argument("--no-browser", action="store_true", help="不打开浏览器窗口（调试用）")
     parser.add_argument("--debug-port", type=int, default=0, help="Edge 远程调试端口（自动化测试用）")
     args = parser.parse_args()
 
@@ -177,12 +194,13 @@ def main():
     mutex = None
     if kernel32 is not None:
         mutex = kernel32.CreateMutexW(None, False, MUTEX_NAME)
-        if ctypes.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
-            for _ in range(20):
-                if _focus_existing_window():
-                    return 0
-                time.sleep(0.25)
-            # 旧实例窗口卡住时不再强行多开，直接退出避免重复服务
+        if ctypes.GetLastError() == 183:  # 已有实例
+            if args.background:
+                return 0
+            if _wake_running_instance(timeout_sec=8.0) or _focus_existing_window():
+                if mutex:
+                    kernel32.CloseHandle(mutex)
+                return 0
             return 0
 
     vault = Vault()
@@ -191,79 +209,145 @@ def main():
     reg.scan()
 
     job = KillJob()
-    exit_state = {"exit": False}
+    exit_state = {"exit": False, "quit_called": False, "ever_had_window": False, "bg_notified": False}
+    state_lock = __import__("threading").Lock()
+
+    tray_box = {"tray": None}
 
     def notify_fn(results):
-        return send_notification(load_config(), vault, results)
+        return send_notification(load_config(), vault, results, force=False, tray_obj=tray_box["tray"])
 
     runner = Runner(reg, vault, storage, load_config, notify_fn=notify_fn)
 
-    def shutdown_all():
-        job.terminate()
-        _kill_orphan_app_windows()
+    from signpilot.edge_win import launch_edge_app, app_window_open, focus_app_page, cleanup_profile_browser
+    win_info = {"cdp_port": 0, "url": ""}
 
-    def on_shutdown():
-        time.sleep(0.25)
-        shutdown_all()
+    def _app_log(msg):
+        try:
+            with open(os.path.join(DATA_DIR, "app.log"), "a", encoding="utf-8") as fh:
+                import datetime as _dt
+                fh.write(f"{_dt.datetime.now().strftime('%H:%M:%S')} {msg}\n")
+        except Exception:
+            pass
+
+    def open_main_window():
+        try:
+            _app_log(f"open_main_window enter cdp={win_info['cdp_port']} url={win_info['url']}")
+            if app_window_open(win_info["cdp_port"], win_info["url"]):
+                focus_app_page(win_info["cdp_port"], win_info["url"])
+                return
+            edge = _find_edge()
+            _app_log(f"edge path={edge}")
+            if not edge:
+                import webbrowser
+                webbrowser.open(win_info["url"])
+                return
+            ep, port = launch_edge_app(edge, EDGE_PROFILE, win_info["url"], debug_port=args.debug_port, app_mode=True)
+            _app_log(f"launch_edge_app returned pid={getattr(ep, 'pid', None)} port={port} poll={ep.poll() if ep else None}")
+            job.assign(ep)
+            win_info["cdp_port"] = port
+        except Exception as _e:
+            import traceback
+            _app_log("open_main_window EXC: " + traceback.format_exc())
+            raise
+
+    def quit_all():
+        with state_lock:
+            if exit_state["quit_called"]:
+                return
+            exit_state["quit_called"] = True
+        try:
+            if os.path.isfile(SESSION_FILE):
+                os.remove(SESSION_FILE)
+        except Exception:
+            pass
+        job.terminate()
+        cleanup_profile_browser(EDGE_PROFILE, timeout=3.0)
+        try:
+            if tray_box["tray"]:
+                tray_box["tray"].stop()
+        except Exception:
+            pass
         try:
             srv.stop()
-        finally:
-            exit_state["exit"] = True
+        except Exception:
+            pass
+        exit_state["exit"] = True
 
-    srv = ApiServer(reg, vault, storage, runner, notify_test_fn=notify_fn, on_shutdown=on_shutdown)
-    port = srv.start()
+    def run_scheduled(reason: str):
+        runner._log(f"开始执行定时任务：{reason}")
+        runner.run_async(ids=None, mode="claim", auto_exit=False)
 
-    scheduler = DailyScheduler(load_config, lambda: runner.run_async(mode="claim"))
+    srv = ApiServer(reg, vault, storage, runner, notify_test_fn=notify_fn,
+                    on_shutdown=quit_all, on_open_window=open_main_window)
+    srv.start()
+    win_info["url"] = f"http://127.0.0.1:{srv.port}/"
+
+    # 写会话文件供双击图标唤醒
+    try:
+        with open(SESSION_FILE, "w", encoding="utf-8") as fh:
+            json.dump({"port": srv.port, "token": srv.token, "pid": os.getpid()}, fh)
+    except Exception:
+        pass
+
+    scheduler = DailyScheduler(load_config, run_scheduled,
+                               state_file=os.path.join(DATA_DIR, "schedule_fired.json"))
     scheduler.start()
 
-    if not args.no_browser:
-        # 清理上次异常退出残留的孤儿 SignPilot 窗口（避免旧 profile 占用导致调试参数/参数更新失效）
-        _kill_orphan_app_windows()
-        time.sleep(0.3)
-        edge = _find_edge()
-        if not edge:
-            import webbrowser
-            webbrowser.open(f"http://127.0.0.1:{port}/")
-        else:
-            os.makedirs(EDGE_PROFILE, exist_ok=True)
-            url = f"http://127.0.0.1:{port}/"
-            flags = [
-                edge, f"--app={url}", f"--user-data-dir={EDGE_PROFILE}",
-                "--window-size=1120,800", "--no-first-run", "--no-default-browser-check",
-                "--disable-extensions", "--disable-sync", "--disable-restore-session-state",
-                "--disable-background-networking", "--disable-component-update",
-                "--disable-features=Translate,msEdgeSync,EdgeSessionRestore",
-            ]
-            if args.debug_port:
-                flags.append(f"--remote-debugging-port={args.debug_port}")
-            edge_proc = subprocess.Popen(flags, creationflags=NO_WINDOW)
-            job.assign(edge_proc)
+    # 右下角系统托盘（桌面与后台模式都有，方便随时打开或彻底退出）
+    tray = TrayIcon("SignPilot · 积分领航（右键菜单 / 双击打开）",
+                    on_claim=lambda: run_scheduled("托盘手动触发"),
+                    on_open=open_main_window, on_exit=quit_all,
+                    icon_path=sys.executable if os.path.isfile(sys.executable) else "")
+    tray_box["tray"] = tray
+    tray.start()
+
+    if not args.no_browser and not args.background:
+        open_main_window()
 
     if args.autorun:
         time.sleep(1.2)
-        runner.run_async(mode="claim", auto_exit=True)
+        runner.run_async(mode="claim", auto_exit=not args.background)
 
     started_at = time.time()
     try:
         while not exit_state["exit"]:
             time.sleep(0.5)
-            # 窗口被用户直接点 X 关掉且空闲时，回收后台服务，不残留进程
-            if (not args.no_browser and time.time() - started_at > 12
-                    and not runner.active and not _window_open()):
-                time.sleep(1.5)
-                if not runner.active and not _window_open():
-                    exit_state["exit"] = True
+            has_win = _window_open_bool(win_info["cdp_port"], win_info["url"])
+            if has_win:
+                exit_state["ever_had_window"] = True
+                exit_state["bg_notified"] = False
+            elif (exit_state["ever_had_window"] and time.time() - started_at > 5
+                    and not runner.active):
+                # 窗口被用户点 X 关掉了
+                time.sleep(1.2)
+                if exit_state["exit"] or runner.active or _window_open_bool(win_info["cdp_port"], win_info["url"]):
+                    continue
+                cfg_now = load_config()
+                if cfg_now.get("schedule_enabled") or args.background:
+                    # 有定时任务或后台模式：缩到托盘继续工作，不退出
+                    exit_state["ever_had_window"] = False  # 重置等待下次开窗
+                    if not exit_state["bg_notified"] and tray_box["tray"]:
+                        tray_box["tray"].notify_balloon("SignPilot 已在后台继续待命",
+                                                        "定时签到仍会照常运行，不会弹窗打扰。右键托盘图标可打开界面或退出。")
+                        exit_state["bg_notified"] = True
+                else:
+                    quit_all()
+                    break
     except KeyboardInterrupt:
         pass
     finally:
-        exit_state["exit"] = True
-        shutdown_all()
+        quit_all()
         scheduler.stop()
-        srv.stop()
         if mutex and kernel32:
             kernel32.ReleaseMutex(mutex)
             kernel32.CloseHandle(mutex)
     return 0
+
+
+def _window_open_bool(port: int = 0, app_url: str = "") -> bool:
+    from signpilot.edge_win import app_window_open
+    return app_window_open(port, app_url)
 
 
 if __name__ == "__main__":

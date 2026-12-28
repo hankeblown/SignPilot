@@ -180,7 +180,7 @@ class TestNotifyAndSecretsInject(unittest.TestCase):
         self.assertEqual(_infer_type_from_url("https://sctapi.ftqq.com/xxx.send", "custom"), "serverchan")
         self.assertEqual(_infer_type_from_url("https://my.server/hook", "custom"), "custom")
         t, b, _ = format_summary([TaskResult(CLAIMED, "成功", amount=50).to_dict()])
-        self.assertIn("1 成功", t)
+        self.assertIn("1 个正常", t)
 
     def test_02_cli_secrets_json_injection(self):
         import subprocess, sys

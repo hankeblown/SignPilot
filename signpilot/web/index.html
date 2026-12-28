@@ -63,6 +63,17 @@
         </div>
       </div>
 
+      <div class="agent-scan-card" id="agentScanCard">
+        <div class="agent-scan-head">
+          <div>
+            <b>看看这台电脑装了哪些能领积分的 AI 工具</b>
+            <span>自动扫描本机 AI 客户端和编程助手，检查今天能不能领（只查不领）</span>
+          </div>
+          <button class="btn btn-primary" id="btnScanAgents">扫描本机 AI 工具</button>
+        </div>
+        <div id="agentScanBody" style="display:none;margin-top:12px;border-top:1px solid var(--border);padding-top:12px;max-height:330px;overflow-y:auto;"></div>
+      </div>
+
       <div class="tip-bar" id="newbieTip">
         <span><b>新手只要知道两件事：</b>① 标着「免设置」的平台直接领；② 想加别的网站，点上面「添加新平台」，复制粘贴就行。</span>
         <button class="tip-close" id="tipClose" title="知道了，不再显示">✕</button>
@@ -83,8 +94,26 @@
       <div class="list" id="recipeList"></div>
     </section>
 
-    <!-- 2. 添加新平台（面向普通大众：只需复制粘贴；程序员选项收进折叠） -->
+    <!-- 2. 添加新平台：首选粘贴 URL 自动检测，备选 cURL 精准模式 -->
     <section class="panel" id="panel-studio">
+      <div class="card-box" style="border-color:rgba(37,99,235,.35);">
+        <h3>粘贴网站网址，自动登录检测领积分（最简单）</h3>
+        <div class="desc">只要会粘贴网址就行。点蓝色按钮后会弹出一个<b>登录小窗口</b>，你在里面扫码或登录一次（以后会记住登录状态），软件自动拿到登录信息、找到签到接口并自动关掉小窗口，<b>全程不用按 F12</b>。</div>
+        <div class="url-detect-row">
+          <input id="urlDetectInput" class="mono-url" style="height:42px;font-size:13.5px;padding:0 12px;" placeholder="粘贴网站地址，例如 https://www.example.com" />
+          <button class="btn btn-primary btn-big" id="btnLoginAuto" style="white-space:nowrap;">弹登录小窗口，自动检测</button>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;gap:10px;">
+          <label class="check-row"><input type="checkbox" id="urlTryClaim" checked /> 找到接口后自动试领一次验证（签到本身幂等，不会领坏）</label>
+          <button class="btn btn-sm btn-ghost" id="btnUrlDetect" title="不弹小窗口，直接尝试读取本机浏览器已存的 Cookie（部分新版浏览器加密严格会读不到）">不弹窗直接试</button>
+        </div>
+        <div class="inline-msg" id="urlDetectMsg"></div>
+        <div id="urlDetectResult" style="display:none;margin-top:14px;"></div>
+      </div>
+
+      <details class="fold" style="margin-top:16px;background:var(--surface);">
+        <summary style="font-size:13px;padding:13px 14px;">方式二（备选/精准）：上面自动检测没找到接口？用「粘贴一条网络请求」精准添加</summary>
+        <div class="fold-body">
       <div class="steps-strip">
         <div class="step-card"><span class="num">1</span><div><b>登录网站</b><p>在浏览器里打开想领积分的网站，先登录账号</p></div></div>
         <div class="step-card"><span class="num">2</span><div><b>复制一条网络请求</b><p>按 <kbd>F12</kbd> → 点「网络 / Network」→ 点网页上的「签到」按钮 → 在出现的列表里<b>右键最新那条</b> → 选「复制 → 以 cURL 格式复制」</p></div></div>
@@ -156,50 +185,86 @@
           </div>
         </div>
       </div>
+        </div>
+      </details>
     </section>
 
     <!-- 3. 通知和定时 -->
     <section class="panel" id="panel-cloud">
       <div class="notify-grid">
-        <!-- 手机通知 -->
+        <!-- 通知策略 -->
         <div class="card-box">
-          <h3>发到手机的通知（可选）</h3>
-          <div class="desc">领完给你发条消息。直接粘贴机器人地址就行，软件会自动认出是哪一种。</div>
+          <h3>消息通知（电脑弹窗和手机推送分开管）</h3>
+          <div class="desc">不想天天被消息打扰？建议选「只有出问题才提醒我」，平时悄悄领完就行。</div>
+
           <div class="field">
-            <label>用哪种方式发（不确定就选自动识别）</label>
+            <label>什么时候通知我？</label>
+            <select id="notifyMode">
+              <option value="always">每次都汇报一次（领完就告诉我）</option>
+              <option value="on_fail">只在有平台失败时提醒我（推荐，平时不打扰）</option>
+              <option value="on_new">只有今天真领到新积分时才提醒我（已领过不说）</option>
+              <option value="off">完全不通知（静静跑就好）</option>
+            </select>
+          </div>
+
+          <label class="check-row" style="margin-bottom:10px;"><input type="checkbox" id="desktopToast" /> 在这台电脑右下角弹窗/托盘气泡提醒</label>
+
+          <div class="hr" style="margin:12px 0;"></div>
+          <label class="check-row" style="margin-bottom:10px;"><input type="checkbox" id="webhookEnabled" /> 同时发到手机 / 微信群（开启后在下面填地址）</label>
+
+          <div class="field">
+            <label>推送方式（不确定选自动识别）</label>
             <select id="notifyType">
               <option value="custom">自动识别（推荐：粘贴机器人网址）</option>
-              <option value="desktop">只在这台电脑右下角弹窗</option>
               <option value="bark">苹果手机 Bark</option>
               <option value="serverchan">微信服务通知（Server酱）</option>
               <option value="wecom">企业微信群机器人</option>
               <option value="feishu">飞书群机器人</option>
+              <option value="desktop">不用手机推送，只用电脑弹窗</option>
             </select>
           </div>
           <div class="field">
-            <label>粘贴你的推送地址或 Key</label>
+            <label>推送地址 / Key（存在加密保险箱）</label>
             <input id="notifyWebhook" type="password" placeholder="已保存过则不用重复填；粘贴新地址会自动替换" autocomplete="off" />
           </div>
-          <label class="check-row"><input type="checkbox" id="notifyOnRun" /> 每次领完都发一条汇总消息给我</label>
-          <div class="btn-row" style="margin-top:12px;">
-            <button class="btn btn-primary" id="btnSaveTestNotify">保存并发条测试消息</button>
-            <button class="btn" id="btnSaveNotify">只保存</button>
+          <div class="btn-row" style="margin-top:10px;">
+            <button class="btn btn-primary" id="btnSaveNotify">保存通知设置</button>
+            <button class="btn" id="btnSaveTestNotify">发条测试消息试试</button>
           </div>
           <div class="inline-msg" id="notifyMsg"></div>
         </div>
 
-        <!-- 本地定时 -->
+        <!-- 定时与后台常驻 -->
         <div class="card-box">
-          <h3>每天定时自动领（电脑开着时）</h3>
-          <div class="desc">适合白天电脑一直开着的人。只要本软件窗口开着，到点自己领。</div>
-          <div style="display:flex;align-items:center;gap:14px;margin:16px 0;">
+          <h3>每天定时自动领（不开窗口也能跑）</h3>
+          <div class="desc">开启后软件在右下角托盘待命。你关掉主窗口它也不会停，到点自己领、按上面的规则发通知。</div>
+
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
             <label class="switch"><input type="checkbox" id="schedEnabled" /><span class="slider"></span></label>
-            <span style="font-weight:500;">每天 <input type="time" id="schedTime" class="time-pick" value="09:05" /> 自动开始领</span>
+            <b style="font-size:13px;">启用每天定时自动领取</b>
           </div>
-          <div class="desc" style="color:var(--green);margin:0;">改动会自动保存，无需再点按钮。</div>
-          <div class="hr"></div>
-          <details class="fold">
-            <summary>高级：AI 接口设置（给上面的 AI 生成用）</summary>
+
+          <div class="field">
+            <label>每天几点跑？多个时间用逗号隔开</label>
+            <input id="schedTimes" placeholder="例如 08:30, 10:05, 20:00" value="" />
+            <div style="font-size:11.5px;color:var(--muted);margin-top:4px;">小提示：Qoder CN 每天 10:00 刷新，建议加一个 10:05。<input type="hidden" id="schedTime" value="09:05" /></div>
+          </div>
+
+          <label class="check-row" style="margin-bottom:10px;"><input type="checkbox" id="schedCatchup" /> 错过的时间自动补领一次（比如早上没开机，中午开机后补上）</label>
+
+          <div id="nextRunText" class="next-run-pill">定时未开启</div>
+
+          <div class="hr" style="margin:12px 0;"></div>
+          <label class="check-row" style="margin-bottom:10px;"><input type="checkbox" id="autostartChk" /> 开机自动在后台启动（不弹窗口，到点自己领）</label>
+
+          <div class="btn-row" style="margin-top:10px;">
+            <button class="btn btn-primary" id="btnSaveSchedAll">保存定时与后台设置</button>
+            <button class="btn" id="btnRunScheduleNow">马上按定时跑一遍试试</button>
+          </div>
+          <div class="inline-msg" id="schedMsg"></div>
+
+          <details class="fold" style="margin-top:14px;">
+            <summary>高级：AI 接口设置（给「添加新平台」里的 AI 生成用）</summary>
             <div class="fold-body">
               <div class="field"><label>接口地址 Base URL</label><input id="aiBaseUrl" placeholder="例如 https://api.openai.com/v1" /></div>
               <div class="field"><label>模型名称</label><input id="aiModel" placeholder="例如 gpt-4o-mini" /></div>

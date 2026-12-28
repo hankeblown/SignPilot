@@ -17,13 +17,14 @@ from .vault import redact
 
 
 class ApiServer:
-    def __init__(self, registry, vault, storage, runner, notify_test_fn=None, on_shutdown=None):
+    def __init__(self, registry, vault, storage, runner, notify_test_fn=None, on_shutdown=None, on_open_window=None):
         self.registry = registry
         self.vault = vault
         self.storage = storage
         self.runner = runner
         self.notify_test_fn = notify_test_fn
         self.on_shutdown = on_shutdown
+        self.on_open_window = on_open_window
         self.token = secrets.token_urlsafe(32)
         self.httpd = None
         self.port = 0
@@ -231,6 +232,12 @@ class ApiServer:
                 if path == "/api/history":
                     limit = int((qs.get("limit") or ["100"])[0])
                     return self._send_json(200, {"ok": True, "rows": srv.storage.recent(limit)})
+                if path == "/api/url/auto_status":
+                    from .login_capture import get_task
+                    tid = (qs.get("task_id") or [""])[0]
+                    t = get_task(tid)
+                    # 任务报告中的 Cookie 已在服务端暂存，不重复附带任何明文
+                    return self._send_json(200, {"ok": True, "task": t})
                 if path == "/api/recipe/yaml":
                     rid = (qs.get("id") or [""])[0]
                     r = srv.registry.get(rid)
@@ -411,6 +418,105 @@ class ApiServer:
                     return self._send_json(200, {"ok": True, "zip_path": zip_path,
                                                  "recipe_count": len(recipes), "secrets": secret_rows})
 
+                if path == "/api/open_window":
+                    if not srv.on_open_window:
+                        return self._send_json(400, {"ok": False, "message": "未注册窗口回调"})
+                    try:
+                        srv.on_open_window()
+                        return self._send_json(200, {"ok": True})
+                    except Exception as exc:
+                        import traceback
+                        err_txt = traceback.format_exc()
+                        try:
+                            with open(os.path.join(os.path.dirname(srv.vault.path), "app_error.log"), "a", encoding="utf-8") as fh:
+                                fh.write(err_txt + "\n")
+                        except Exception:
+                            pass
+                        return self._send_json(500, {"ok": False, "message": str(exc), "trace": err_txt[-800:]})
+
+                if path == "/api/agents/scan":
+                    from .agent_scan import scan_installed_agents
+                    res = scan_installed_agents()
+                    # 顺带附上每个内置适配器当前是否已在配方列表里启用
+                    return self._send_json(200, {"ok": True, **res})
+
+                if path == "/api/agents/check":
+                    # 并发对本机内置适配器执行只读状态查询（不领取、不写历史）
+                    from concurrent.futures import ThreadPoolExecutor, as_completed
+                    from .engine import Context
+                    ids = body.get("ids") or []
+                    out = {}
+
+                    def _q(rid):
+                        r = srv.registry.get(rid)
+                        if r is None or not hasattr(r, "status"):
+                            return {"status": "NONE", "message": "无内置检测接口"}
+                        try:
+                            ctx = Context(vault=srv.vault, timeout=20)
+                            res = r.status(ctx)
+                            if res is None:
+                                return {"status": "NONE", "message": "不支持只读状态查询"}
+                            return {"status": res.status, "message": res.message, "amount": res.amount, "ok": res.ok}
+                        except Exception as exc:
+                            return {"status": "FAILED", "message": str(exc)[:120]}
+
+                    with ThreadPoolExecutor(max_workers=max(1, min(4, len(ids)))) as pool:
+                        futs = {pool.submit(_q, rid): rid for rid in ids}
+                        for f in as_completed(futs):
+                            rid = futs[f]
+                            try:
+                                out[rid] = f.result(timeout=45)
+                            except Exception as exc:
+                                out[rid] = {"status": "TIMEOUT", "message": f"查询超时（{str(exc)[:60]}）"}
+                    return self._send_json(200, {"ok": True, "results": out})
+
+                if path == "/api/url/detect":
+                    from .url_detector import detect_signin_from_url
+                    rep = detect_signin_from_url(str(body.get("url") or ""),
+                                                name_hint=str(body.get("name") or ""),
+                                                try_claim=bool(body.get("try_claim", True)))
+                    return self._send_json(200, rep)
+
+                if path == "/api/url/auto_login":
+                    from .login_capture import start_auto_login_task
+                    try:
+                        tid = start_auto_login_task(str(body.get("url") or ""),
+                                                    name_hint=str(body.get("name") or ""),
+                                                    try_claim=bool(body.get("try_claim", True)))
+                        return self._send_json(200, {"ok": True, "task_id": tid})
+                    except ValueError as ve:
+                        return self._send_json(400, {"ok": False, "message": str(ve)})
+
+                if path == "/api/url/cancel":
+                    from .login_capture import cancel_task
+                    cancel_task(str(body.get("task_id") or ""))
+                    return self._send_json(200, {"ok": True})
+
+                if path == "/api/url/save":
+                    from .url_detector import save_detected_session
+                    try:
+                        rid = save_detected_session(srv.registry, srv.vault,
+                                                    str(body.get("session_token") or ""),
+                                                    str(body.get("spec_id") or ""),
+                                                    str(body.get("yaml") or ""),
+                                                    str(body.get("name") or ""))
+                    except ValueError as ve:
+                        return self._send_json(400, {"ok": False, "message": str(ve)})
+                    # 更新开关配置确保启用
+                    cfg = load_config()
+                    en = dict(cfg.get("recipe_enabled") or {})
+                    en[rid] = True
+                    save_config({"recipe_enabled": en})
+                    return self._send_json(200, {"ok": True, "recipe_id": rid})
+
+                if path == "/api/autostart":
+                    from . import autostart
+                    try:
+                        st = autostart.set_enabled(bool(body.get("enabled", False)))
+                        return self._send_json(200, {"ok": True, "enabled": st})
+                    except Exception as exc:
+                        return self._send_json(500, {"ok": False, "message": str(exc)[:160]})
+
                 if path == "/api/shutdown":
                     self._send_json(200, {"ok": True})
                     if srv.on_shutdown:
@@ -457,8 +563,15 @@ class ApiServer:
         items.sort(key=lambda x: (not x["enabled"], x["source"] != "builtin-local", x["recipe_id"]))
         with self.runner._lock_log:
             logs = list(self.runner.live_log[-120:])
+        from .scheduler import next_run_info
+        from . import autostart
+        try:
+            auto_on = autostart.is_enabled()
+        except Exception:
+            auto_on = False
         return {
             "ok": True, "version": VERSION, "active": self.runner.active, "mode": self.runner.mode,
             "recipes": items, "stats": stats, "heatmap": self.storage.heatmap(14),
             "config": cfg, "vault_status": self.vault.status(), "logs": logs,
+            "schedule_next": next_run_info(cfg), "autostart": auto_on,
         }
