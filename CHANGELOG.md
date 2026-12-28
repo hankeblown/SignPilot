@@ -1,5 +1,29 @@
 # Changelog
 
+## [2.5.0] - 2026-12-28
+
+> 安全整改版本：按 v2.4.0 技术审计结论完成 P0/P1/P2 全部整改项；测试总数 152（全部离线通过）。
+
+### P0 安全整改
+- **P0-05 DNS 解析后 SSRF 校验**：`PolicyEngine` 支持 `check_url(..., resolve=True)`；`HttpClient` 在 `urlopen` 前用 `socket.getaddrinfo` 解析全部 IP，任一命中本地/内网且 `allow_local=False` 即拒绝；解析失败 fail-closed；连接后 `getpeername()` 复核对端 IP 防 DNS rebinding；支持注入 fake resolver；`PolicyEngine`/`HttpClient`/`Runtime` 均可注入 resolver。网址检测、AI 本地接口、云端账本拉取等按需显式 `allow_local`（AI 本地接口需 `settings.ai_allow_local=true`）。
+- **P0-01′ 人类口述一次性码审批通道**：新增 `signpilot/app/approval_service.py`——`request()` 生成 6 位数字确认码（`secrets.randbelow(1_000_000)`），内存中只保存 SHA-256；明文码仅交给桌面壳注入的 prompter（`infra/native_dialog.py` 的 `MessageBoxW` 展示能力/风险/hosts/methods/secrets/目标 URL/TTL/确认码，默认按钮“否”，点击“是/否”均不签发任何令牌）；`confirm(approval_id, code)` 换取一次性、60 秒、绑定 ids 与权限指纹的 token；同一时间最多一个 pending，同 `(ids, hashes)` 10 秒内复用。**删除** `issue_approval()`、`/api/approval/issue` 以及桌面端直接签发逻辑；`run()` 删除 `human_cli`，`confirm=True` 仅映射 `cli-auto`，无任何授权效果；中高风险每次领取都要本次确认码，low 风险已有有效 consent 可直接执行；`cloud` 通道只允许 `risk: low` 且已有有效 consent 的能力，中高风险一律拒绝（不做离线审批令牌；云端配置包新增 `my_recipes/consents.json` 仅包含 low 风险权限指纹 consent；`daily.yml` 改用 `run --cloud`）。
+- **P0-04′ 对抗式验收测试**：新增 `tests/test_approval_channel.py`——无 GUI 子进程依次执行 (a) `confirm=True` / `cli-auto` / `cloud`，(b) 直接调用 `ApprovalService.confirm` 暴力猜 1000 次随机码（验证 5 次上限作废），(c) 扫描 `~/.signpilot` 全部文件与 SQLite 表文本 grep 6 位确认码/token，(d) 枚举全部 HTTP 端点（含 `POST /api/approval/*`）确认无端点返回 token 且 `/api/approval/issue` 为 404，(e) Windows `EnumWindows` + `SendMessage(WM_COMMAND, IDYES/IDNO)` 注入；全部断言无 `status=ok`、账本 0 条、`results` 为空。对照测试覆盖正确码成功一次、重放失败、越界 ids 失败、过期失败、改配方后 permission_hash 失效。
+- **P0-02 移除页面令牌注入**：`_index()` 不再注入 `window.__SP_TOKEN__`；`GET /?token=<bootstrap>` 校验后 302 到 `/` 并设置 `sp_session`（`HttpOnly; SameSite=Strict; Path=/`）；API 接受 Cookie 或 `X-SignPilot-Token`；`app.js` 改用 `credentials: "same-origin"`；`session.json` 只保存 `port` 与 `pid`；桌面壳单实例锁（Windows 互斥量 / 其他平台锁文件）并用 `wake.flag` 文件信号代替 `wake_existing` 的 HTTP 调用；不新增 `wake_token`。
+
+### P1 加固
+- **P1-01 强制 ids 与 TTL 收紧**：`ApprovalService.request` 要求显式非空 `ids`（`None`/`[]` 抛错），`claim(ids=None)` 产生的 pending ids 为实际参与运行的能力列表而非通配；TTL 默认 60 秒、范围 10~120 秒；确认码错 5 次即作废 approval_id。
+- **P1-02 剪贴板**：确认全仓无自动写剪贴板；Web 不展示/复制 token；仅保留 `app.js` 的手动复制命令片段，并加静态测试守护。
+- **P1-03 不可逆操作二次确认**：前端新增 `openDangerConfirm`（输入确认词 + 勾选确认 + 按钮初始 disabled）；后端 `/api/service/delete` 要求 `confirm==id` 且 `acknowledge_irreversible=true`，`/api/login-profile/clear` 要求 `confirm=="CLEAR"` 且同字段，缺失返回 400。
+- **P1-04 AI 提示词头白名单**：`PROMPT_SAFE_HEADERS`（accept / accept-language / content-type / origin / referer / user-agent / x-requested-with / cache-control / pragma）之外的头一律替换为 `{{vault.<slug>.<header>}}`；`_secrets_from_curl` 同步映射；正文对疑似 JWT / `sk-` / 长随机串脱敏。
+- **P1-05 `command` 支持 list argv**：list 直接 `subprocess.run(argv, shell=False)`，string 保留兼容并在 lint 提示 `[建议] command 建议使用 list 形式`；`permission_hash` 对 list 归一化后参与哈希；`examples/capabilities/example_command.yaml` 改为 list。
+
+### P2 工程与文档
+- **P2-01 代码签名（条件）**：`release.yml` 增加 Azure Trusted Signing 条件步骤，未配置 `AZURE_*` Secrets 时跳过并打印提示；README 增加 `Get-FileHash` / `certutil` 校验说明。**本迭代不实现自动更新**，README 与控制台“关于”仅显示当前版本号与 Releases 链接。
+- **P2-03 README 措辞与威胁模型**：顶部明确“面向开发者的实验性工具，不面向普通用户”；“沙盒”改为“策略级能力沙箱（非 OS 级隔离）”；“自愈”改为“有限自愈（同源候选路径探测，不改写断言）”；新增“已知限制与威胁模型”，说明同用户进程可截屏/OCR 读码、exe 未签名、无自动更新、无 OS 沙箱、云端账本默认未验签降级。
+- **P2-04 内置适配器风险硬编码**：`LocalAdapterBase.risk="high"` 默认；`TraeCNAdapter` / `QoderCNAdapter` 显式 `medium`；`BuiltinCapability.risk` 仅取适配器类声明，不读外部 raw；`PolicyEngine.needs_confirmation` 对 medium/high 始终返回 True（consent 不能免除）。
+- **P2-05 时区显式偏移**：新增 `core/timeutil.py`（`today_in` / `normalize_date` / `normalize_ts` / `resolve_offset`）；清单可选 `utc_offset` 仅接受正则 `^[+-](0[0-9]|1[0-4]):[0-5][0-9]$`，默认取 `settings.timezone_offset`（默认 `+08:00`），不引入 zoneinfo/tzdata；`ledger_service.record()` 幂等键按能力偏移自然日；`import_cloud_rows` 以行 `ts` 换算到能力偏移归一化（UTC 与本地日期写法只插一条）；`{{date}}` 与 CLI 账本导出同步；报告自然日按默认偏移。
+- **测试**：新增 `tests/test_dns_ssrf.py`、`tests/test_approval_channel.py`、`tests/test_command_argv.py`、`tests/test_timezone.py`、`tests/test_release_docs.py` 及既有测试迁移（`FakeApprover` 仅通过 `Runtime(..., approver=...)` 依赖注入）；测试总数 152。
+
 ## [2.4.0] - 2026-12-28
 
 ### 安全模型加固（对应安全评审 P0）
