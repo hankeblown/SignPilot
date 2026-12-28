@@ -209,8 +209,8 @@ class PolicyEngine:
 
     # ---------- 确认策略 ----------
     def needs_confirmation(self, cap: Capability, consent_granted: bool) -> bool:
-        if cap.risk == "high":
-            return True  # 高风险每次都要确认
+        if cap.risk in ("medium", "high"):
+            return True  # 中/高风险每次都要本次人工确认（consent 不能免除）
         if consent_granted:
             return False
         return True

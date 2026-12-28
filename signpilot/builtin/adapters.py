@@ -52,6 +52,8 @@ class LocalAdapterBase:
     source = "builtin-local"
     category = "积分"
     vault_schema = []
+    # 内置适配器风险等级必须由适配器类硬编码声明（默认 high，不得从外部 raw 覆盖）
+    risk = "high"
 
     def __init__(self):
         self.version = "1.0"
@@ -120,6 +122,7 @@ def _tra_post(path, headers, payload):
 
 class TraeCNAdapter(LocalAdapterBase):
     recipe_id = "trae_cn"
+    risk = "medium"
     name = "Trae CN"
     description = "每日签到积分（本机自动读取登录态）"
     icon = "T"
@@ -248,6 +251,7 @@ def _qd_req(base, path, token, method="GET", body=None):
 
 class QoderCNAdapter(LocalAdapterBase):
     recipe_id = "qoder_cn"
+    risk = "medium"
     name = "Qoder CN"
     description = "每日 Credits 领取（每日 10:00 刷新，本机自动读取登录态）"
     icon = "Q"
@@ -354,7 +358,7 @@ class BuiltinCapability:
     kind = "builtin"
     source = "builtin-local"
     runtime = "python"
-    risk = "low"
+    risk = "high"
     trust = "builtin"
     secrets = []
     hosts = []
@@ -374,6 +378,8 @@ class BuiltinCapability:
         self.category = str(getattr(adapter, "category", "积分"))
         self.enabled = bool(getattr(adapter, "enabled", True))
         self.points_value = getattr(adapter, "points_value", None)
+        adapter_risk = str(getattr(adapter, "risk", "high") or "high").lower()
+        self.risk = adapter_risk if adapter_risk in ("low", "medium", "high") else "high"
         self.raw = {
             "id": self.id, "name": self.name, "runtime": "python",
             "trust": "builtin", "enabled": self.enabled,

@@ -135,9 +135,15 @@ class TestBuiltinAdapters(RuntimeCase):
         cap = caps["trae_cn"]
         self.assertTrue(self.rt.policy.check_capability(cap, "local")[0])
         self.assertFalse(self.rt.policy.check_capability(cap, "cloud")[0])
-        # 内置适配器同样需要授权确认（不再免确认）
+        # 内置适配器风险等级硬编码：WorkBuddy high（已禁用）、Trae/Qoder medium
+        self.assertEqual(caps["workbuddy"].risk, "high")
+        self.assertEqual(caps["trae_cn"].risk, "medium")
+        self.assertEqual(caps["qoder_cn"].risk, "medium")
+        caps["trae_cn"].raw["risk"] = "low"
+        self.assertEqual(caps["trae_cn"].risk, "medium")
+        # 中/高风险即使已有 consent 也每次都需要本次人工确认
         self.assertTrue(self.rt.policy.needs_confirmation(cap, False))
-        self.assertFalse(self.rt.policy.needs_confirmation(cap, True))
+        self.assertTrue(self.rt.policy.needs_confirmation(cap, True))
 
     def test_result_conversion(self):
         class A:
