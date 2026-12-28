@@ -42,6 +42,13 @@ if "--home" in sys.argv:
     if idx + 1 < len(sys.argv):
         os.environ["SIGNPILOT_HOME"] = os.path.abspath(sys.argv[idx + 1])
 
+# Windows 控制台/CI 默认编码可能不是 UTF-8 且不含中文字符集，统一为 UTF-8 防打印中文时报 UnicodeEncodeError
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 from signpilot import APP_NAME, VERSION  # noqa: E402
 from signpilot.config import load_config, save_config  # noqa: E402
 from signpilot.models import OK_STATUSES  # noqa: E402

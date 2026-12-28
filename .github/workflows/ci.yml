@@ -29,6 +29,9 @@ jobs:
         run: python scripts/lint_recipes.py
 
       - name: CLI smoke check
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: utf-8
         run: python cli.py --list
 
   lint-my-recipes:
