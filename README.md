@@ -101,7 +101,7 @@
 
 ### 方式 B：源码运行（零依赖）
 ```bash
-git clone https://github.com/<你的用户名>/SignPilot.git
+git clone https://github.com/hankeblown/SignPilot.git
 cd SignPilot
 python app.py          # 打开桌面窗口
 ```

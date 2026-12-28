@@ -35,7 +35,7 @@ Most check-in tools either hardcode cookies into plain-text config files or requ
 
 ### Run from source
 ```bash
-git clone https://github.com/<your-username>/SignPilot.git
+git clone https://github.com/hankeblown/SignPilot.git
 cd SignPilot
 python app.py                 # Desktop GUI (Windows)
 python cli.py --list          # List available recipes
