@@ -9,7 +9,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .. import __version__
 from ..core.errors import PolicyError
+from ..infra.notify import windows_toasts_disabled
 from ..infra.vault import redact
+from ..settings import valid_refresh_quiet_hours
 
 WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
 
@@ -61,12 +63,14 @@ class ApiServer:
         except Exception:
             auto_on = False
         cfg = rt.settings.load()
+        desktop = not rt.demo and rt.notifier.desktop_fn is not None
         return {
             "ok": True,
             "version": __version__,
             "active": rt.runner.active,
             "demo": rt.demo,
-            "desktop": not rt.demo and rt.notifier.desktop_fn is not None,
+            "desktop": desktop,
+            "windows_toasts_disabled": desktop and windows_toasts_disabled(),
             "pending_approval": rt.approvals.pending_summary(),
             "services": rt.state_services(),
             "stats": rep,
@@ -319,6 +323,8 @@ class ApiServer:
                     patch = dict(body or {})
                     if "refresh_reminders" in patch and type(patch["refresh_reminders"]) is not bool:
                         return self._json(400, {"ok": False, "message": "刷新提醒必须是开关值"})
+                    if "refresh_quiet_hours" in patch and not valid_refresh_quiet_hours(patch["refresh_quiet_hours"]):
+                        return self._json(400, {"ok": False, "message": "免打扰时段应为 HH:MM-HH:MM，开始和结束时间需不同"})
                     hook = patch.pop("webhook_url", None)
                     if hook is not None:
                         hook_s = str(hook).strip()

@@ -12,6 +12,20 @@ MODE_ALWAYS = "always"
 VALID_MODES = (MODE_OFF, MODE_ON_FAIL, MODE_ON_NEW, MODE_ALWAYS)
 
 
+def windows_toasts_disabled() -> bool:
+    """Best-effort hint only. The shell can accept a balloon without displaying a banner."""
+    if os.name != "nt":
+        return False
+    import winreg
+    try:
+        path = r"Software\Microsoft\Windows\CurrentVersion\PushNotifications"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_QUERY_VALUE) as key:
+            value, kind = winreg.QueryValueEx(key, "ToastEnabled")
+        return kind == winreg.REG_DWORD and value == 0
+    except OSError:
+        return False
+
+
 def should_notify(mode: str, results: list) -> bool:
     mode = (mode or MODE_ON_FAIL).strip().lower()
     if mode in ("none", "false", "0"):

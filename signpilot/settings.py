@@ -1,6 +1,7 @@
 """用户设置：JSON 持久化，仅保存非敏感参数（敏感值一律走 Vault）。"""
 import json
 import os
+import re
 import threading
 
 DEFAULTS = {
@@ -15,6 +16,7 @@ DEFAULTS = {
     "theme": "light",
     "schedule_enabled": False,
     "refresh_reminders": False,     # 仅桌面端本地通知，不查询、不领取
+    "refresh_quiet_hours": "",      # 电脑本地时间 HH:MM-HH:MM，空值表示不设免打扰
     "schedule_time": "09:05",
     "schedule_times": "",           # 多个时间点，如 "08:30, 10:05, 20:00"
     "schedule_catchup": True,       # 错过时间后补跑最近一次
@@ -29,6 +31,14 @@ DEFAULTS = {
     "timezone_offset": "+08:00",       # 账本自然日/{{date}} 默认 UTC 偏移（能力可用 utc_offset 覆盖）
     "disabled_builtins": [],        # 被用户停用的内置适配器 id 列表
 }
+
+
+def valid_refresh_quiet_hours(value) -> bool:
+    if value == "":
+        return True
+    hhmm = r"(?:[01][0-9]|2[0-3]):[0-5][0-9]"
+    return (isinstance(value, str) and re.fullmatch(f"{hhmm}-{hhmm}", value) is not None
+            and value[:5] != value[6:])
 
 
 class Settings:

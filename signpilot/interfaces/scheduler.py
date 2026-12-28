@@ -4,7 +4,9 @@ import json
 import os
 import threading
 
+from ..app.daily_board import period_start
 from ..core import timeutil
+from ..settings import valid_refresh_quiet_hours
 
 
 def parse_times(cfg: dict) -> list:
@@ -33,8 +35,21 @@ def _minutes(hhmm: str) -> int:
     return int(hhmm[:2]) * 60 + int(hhmm[3:])
 
 
+def _is_quiet(hours, instant):
+    if not hours:
+        return False
+    start, end = hours.split("-")
+    local = instant.astimezone().strftime("%H:%M")
+    if start < end:
+        return start <= local < end
+    return local >= start or local < end
+
+
 class RefreshReminders:
     """Opt-in local reminders, independent of scheduled claims and webhooks."""
+
+    MAX_ATTEMPTS = 3
+    RETRY_SECONDS = 30
 
     def __init__(self, runtime, notify):
         self.runtime = runtime
@@ -42,39 +57,80 @@ class RefreshReminders:
 
     def check_once(self, now):
         rt = self.runtime
-        if rt.demo:
+        cfg = rt.settings.load()
+        if rt.demo or cfg.get("refresh_reminders") is not True:
+            return
+        hours = cfg.get("refresh_quiet_hours", "")
+        if not valid_refresh_quiet_hours(hours) or _is_quiet(hours, now):
             return
         candidates = {}
+        instant = now.astimezone()
         for cap in rt.registry.list():
             hhmm = cap.raw.get("refresh_at") or getattr(cap, "refresh_at", "")
             if not cap.enabled or not hhmm:
                 continue
-            offset = timeutil.resolve_offset(cap, rt.settings)
-            local = timeutil.now_in(offset, now.astimezone())
-            hour, minute = map(int, hhmm.split(":"))
-            slot = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
-            if slot > local:
-                slot -= datetime.timedelta(days=1)
-            if local - slot < datetime.timedelta(minutes=5):
+            local = timeutil.now_in(timeutil.resolve_offset(cap, cfg), instant)
+            slot = period_start(cap, local)
+            # A refresh inside quiet hours must not surface just after they end.
+            if local - slot < datetime.timedelta(minutes=5) and not _is_quiet(hours, slot):
                 candidates[cap.id] = slot.isoformat()
         if not candidates:
             return
-        services = rt.state_services()
-        names = []
+        batch = self._reserve(candidates, instant.timestamp())
+        if not batch:
+            return
+        names = [s["name"] for s in batch]
+        label = "、".join(names[:3]) + (f" 等 {len(names)} 个平台" if len(names) > 3 else "")
+        # Never keep a SQLite write transaction open while talking to Windows.
+        if not self.notify("SignPilot · 平台刷新提醒", f"{label} 已到参考刷新时间。打开控制台查询最新状态。"):
+            return
         with rt.storage.connect() as conn:
+            for svc in batch:
+                cid = svc["id"]
+                conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",
+                             ("refresh_reminded:" + cid, candidates[cid]))
+                conn.execute("DELETE FROM meta WHERE key=?", ("refresh_attempt:" + cid,))
+
+    def _reserve(self, candidates, timestamp):
+        """Persist the cooldown before sending. Only an accepted notification completes a slot."""
+        services = self.runtime.state_services()
+        batch = []
+        with self.runtime.storage.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             for svc in services:
                 cid = svc["id"]
-                if cid not in candidates or not svc["daily"]["can_batch"]:
+                slot = candidates.get(cid)
+                if not slot or not svc["daily"]["can_batch"]:
                     continue
-                changed = conn.execute(
-                    "INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE "
-                    "SET value=excluded.value WHERE meta.value<>excluded.value",
-                    ("refresh_reminded:" + cid, candidates[cid]))
-                if changed.rowcount:
-                    names.append(svc["name"])
-        if names:
-            label = "、".join(names[:3]) + (f" 等 {len(names)} 个平台" if len(names) > 3 else "")
-            self.notify("SignPilot · 平台刷新提醒", f"{label} 已到参考刷新时间。打开控制台查询最新状态。")
+                key = "refresh_attempt:" + cid
+                done = "refresh_reminded:" + cid
+                rows = dict(conn.execute("SELECT key,value FROM meta WHERE key IN (?,?)", (key, done)))
+                if rows.get(done) == slot:
+                    continue
+                number = self._next_attempt(rows.get(key), slot, timestamp)
+                if number is None:
+                    continue
+                record = {"slot": slot, "count": number, "after": timestamp + self.RETRY_SECONDS}
+                conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (key, json.dumps(record)))
+                batch.append(svc)
+        return batch
+
+    def _next_attempt(self, raw, slot, timestamp):
+        if not raw:
+            return 1
+        try:
+            record = json.loads(raw)
+            if record["slot"] != slot:
+                return 1
+            count, after = record["count"], record["after"]
+            if type(count) is not int or count < 1 or type(after) not in (int, float):
+                return 1
+            if count >= self.MAX_ATTEMPTS or timestamp < after:
+                return None
+            return count + 1
+        except (KeyError, TypeError, ValueError):
+            # A damaged cooldown must not suppress unrelated platforms. Success is stored separately.
+            return 1
 
 
 class DailyScheduler(threading.Thread):

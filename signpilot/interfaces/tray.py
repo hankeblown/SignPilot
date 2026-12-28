@@ -16,6 +16,8 @@ WM_NULL = 0x0000
 
 NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
 NIF_MESSAGE, NIF_ICON, NIF_TIP = 1, 2, 4
+NIF_INFO, NIF_REALTIME = 0x10, 0x40
+NIIF_RESPECT_QUIET_TIME = 0x80
 MF_STRING, MF_SEPARATOR = 0x0000, 0x0800
 TPM_RIGHTBUTTON, TPM_BOTTOMALIGN, TPM_LEFTALIGN = 0x0002, 0x0020, 0x0000
 
@@ -29,7 +31,8 @@ def _setup_prototypes():
     global _user32
     if os.name != "nt":
         return
-    _user32 = ctypes.windll.user32
+    # toast_win defines its own WNDCLASSW. Keep its ctypes signatures separate.
+    _user32 = ctypes.WinDLL("user32")
     LRESULT = ctypes.c_ssize_t
     _user32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
     _user32.DefWindowProcW.restype = LRESULT
@@ -55,6 +58,16 @@ def _setup_prototypes():
     _user32.SetForegroundWindow.restype = wintypes.BOOL
     _user32.GetCursorPos.argtypes = [ctypes.c_void_p]
     _user32.GetCursorPos.restype = wintypes.BOOL
+    _user32.RegisterWindowMessageW.argtypes = [wintypes.LPCWSTR]
+    _user32.RegisterWindowMessageW.restype = wintypes.UINT
+    _user32.LoadIconW.argtypes = [wintypes.HINSTANCE, ctypes.c_void_p]
+    _user32.LoadIconW.restype = wintypes.HICON
+    _user32.RegisterClassW.argtypes = [ctypes.c_void_p]
+    _user32.RegisterClassW.restype = wintypes.ATOM
+    _user32.UnregisterClassW.argtypes = [wintypes.LPCWSTR, wintypes.HINSTANCE]
+    _user32.UnregisterClassW.restype = wintypes.BOOL
+    _user32.DestroyIcon.argtypes = [wintypes.HICON]
+    _user32.DestroyIcon.restype = wintypes.BOOL
 
 
 _setup_prototypes()
@@ -75,6 +88,11 @@ class NOTIFYICONDATAW(ctypes.Structure):
 
 
 WNDPROC = WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+
+
+def _balloon_text(text, limit):
+    # Windows counts UTF-16 units. A single emoji may occupy two WCHARs.
+    return text[:limit].encode("utf-16-le")[:limit * 2].decode("utf-16-le", "ignore")
 
 
 class TrayIcon:
@@ -108,9 +126,13 @@ class TrayIcon:
         if self.hwnd and _user32:
             _user32.PostMessageW(self.hwnd, 0x0010, 0, 0)  # WM_CLOSE
 
-    def notify_balloon(self, title: str, text: str):
+    def notify_refresh(self, title: str, text: str) -> bool:
+        """Use only the native notification channel. Never force a topmost popup."""
+        return self.notify_balloon(title, text, refresh=True)
+
+    def notify_balloon(self, title: str, text: str, *, refresh=False):
         """通过托盘气泡发通知（系统原生右下角气泡，无需窗口）。"""
-        if not self.hwnd:
+        if not self.hwnd or self._stop.is_set():
             return False
         try:
             shell32 = ctypes.windll.shell32
@@ -118,21 +140,29 @@ class TrayIcon:
             info.cbSize = ctypes.sizeof(NOTIFYICONDATAW)
             info.hWnd = self.hwnd
             info.uID = 1
-            info.uFlags = 0x10  # NIF_INFO
+            info.uFlags = NIF_INFO
+            if refresh:
+                info.uFlags |= NIF_REALTIME
+                info.dwInfoFlags = NIIF_RESPECT_QUIET_TIME
             info.hIcon = self.hicon
-            info.szInfo = text[:250]
-            info.szInfoTitle = title[:60]
+            info.szInfo = _balloon_text(text, 250)
+            info.szInfoTitle = _balloon_text(title, 60)
             return bool(shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(info)))
         except Exception:
             return False
 
     def _run(self):
-        global _user32
-        _user32 = ctypes.windll.user32
         shell32 = ctypes.windll.shell32
-        k32 = ctypes.windll.kernel32
+        k32 = ctypes.WinDLL("kernel32")
+        k32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+        k32.GetModuleHandleW.restype = wintypes.HINSTANCE
+        taskbar_created = _user32.RegisterWindowMessageW("TaskbarCreated")
 
         def handle_msg(hwnd, msg, wparam, lparam):
+            if taskbar_created and msg == taskbar_created:
+                if self.hwnd and self.hicon and not self._stop.is_set():
+                    self._add_icon(shell32)
+                return 0
             if msg == WM_TRAY:
                 ev = lparam & 0xFFFF
                 if ev in (WM_RBUTTONUP, WM_LBUTTONUP):
@@ -151,6 +181,7 @@ class TrayIcon:
                     threading.Thread(target=self.on_exit, daemon=True).start()
             elif msg == WM_DESTROY:
                 self._remove_icon(shell32)
+                self.hwnd = None
                 _user32.PostQuitMessage(0)
                 return 0
             return _user32.DefWindowProcW(hwnd, msg, wparam, lparam)
@@ -167,15 +198,19 @@ class TrayIcon:
         wc.lpfnWndProc = ctypes.cast(self._wndproc, ctypes.c_void_p)
         wc.hInstance = k32.GetModuleHandleW(None)
         wc.lpszClassName = "SignPilotTrayWindowClass"
-        _user32.RegisterClassW(ctypes.byref(wc))
+        if not _user32.RegisterClassW(ctypes.byref(wc)):
+            return
         hwnd = _user32.CreateWindowExW(0, wc.lpszClassName, "SignPilotTray", 0, 0, 0, 0, 0,
                                       None, None, wc.hInstance, None)
+        if not hwnd:
+            _user32.UnregisterClassW(wc.lpszClassName, wc.hInstance)
+            return
         self.hwnd = hwnd
 
         # 图标：优先程序自带图标，否则用系统默认应用图标
         hicon = None
+        extracted = []
         try:
-            import os
             if self.icon_path and os.path.isfile(self.icon_path):
                 large = wintypes.HICON()
                 small = wintypes.HICON()
@@ -184,32 +219,42 @@ class TrayIcon:
                 shell32.ExtractIconExW.restype = wintypes.UINT
                 cnt = shell32.ExtractIconExW(self.icon_path, 0, ctypes.byref(large), ctypes.byref(small), 1)
                 if cnt > 0:
+                    extracted = [icon for icon in (large, small) if icon]
                     hicon = small or large
         except Exception:
             hicon = None
         if not hicon:
             hicon = _user32.LoadIconW(None, ctypes.c_void_p(32512))
         self.hicon = hicon
+        try:
+            self._add_icon(shell32)
+            self._ready.set()
+            msg = wintypes.MSG()
+            while not self._stop.is_set():
+                r = _user32.GetMessageW(ctypes.byref(msg), None, 0, 0)
+                if r <= 0:
+                    break
+                _user32.TranslateMessage(ctypes.byref(msg))
+                _user32.DispatchMessageW(ctypes.byref(msg))
+        finally:
+            if self.hwnd:
+                _user32.DestroyWindow(self.hwnd)
+            _user32.UnregisterClassW(wc.lpszClassName, wc.hInstance)
+            for icon in extracted:
+                _user32.DestroyIcon(icon)
+            self.hicon = None
+            self._ready.clear()
 
+    def _add_icon(self, shell32):
         nid = NOTIFYICONDATAW()
         nid.cbSize = ctypes.sizeof(NOTIFYICONDATAW)
-        nid.hWnd = hwnd
+        nid.hWnd = self.hwnd
         nid.uID = 1
         nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP
         nid.uCallbackMessage = WM_TRAY
-        nid.hIcon = hicon
-        nid.szTip = self.tooltip[:127]
-        shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid))
-        self._ready.set()
-
-        msg = wintypes.MSG()
-        while not self._stop.is_set():
-            r = _user32.GetMessageW(ctypes.byref(msg), None, 0, 0)
-            if r <= 0:
-                break
-            _user32.TranslateMessage(ctypes.byref(msg))
-            _user32.DispatchMessageW(ctypes.byref(msg))
-        self._remove_icon(shell32)
+        nid.hIcon = self.hicon
+        nid.szTip = _balloon_text(self.tooltip, 127)
+        return bool(shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid)))
 
     def _remove_icon(self, shell32):
         if self.hwnd:

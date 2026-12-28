@@ -302,7 +302,7 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
     scheduler = DailyScheduler(
         runtime.settings.load, scheduled_callback,
         state_file=os.path.join(runtime.home, "schedule_fired.json"),
-        reminders=RefreshReminders(runtime, desktop_notify),
+        reminders=RefreshReminders(runtime, tray.notify_refresh),
     )
     state["scheduler"] = scheduler
     scheduler.start()
