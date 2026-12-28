@@ -15,11 +15,21 @@ from ..core.errors import HttpError
 from ..core.manifest import validate_manifest
 from ..infra.http_client import HttpClient
 from .import_service import (
-    SENSITIVE_HEADERS, TOKEN_FIELD_RE, build_manifest_from_curl, default_id, parse_curl, slugify,
+    TOKEN_FIELD_RE, build_manifest_from_curl, default_id, parse_curl, slugify,
 )
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 VAULT_REF_RE = re.compile(r"\{\{\s*vault\.([A-Za-z0-9_.\-]+)\s*\}\}")
+# 发送给第三方 AI 的请求头白名单：只有这些无凭据语义的头允许原样出现，其余一律替换为 {{vault.*}}
+PROMPT_SAFE_HEADERS = {
+    "accept", "accept-language", "content-type", "origin", "referer",
+    "user-agent", "x-requested-with", "cache-control", "pragma",
+}
+JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\b")
+SK_RE = re.compile(r"\bsk-[A-Za-z0-9_\-]{8,}\b")
+LONG_TOKEN_RE = re.compile(
+    r"\b(?=[A-Za-z0-9_\-]{24,}\b)(?=[A-Za-z0-9_\-]*[0-9])(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9_\-]{24,}\b"
+)
 
 PROMPT_TMPL = """你是签到/积分自动化专家。请根据用户提供的 cURL 或接口描述，输出一份符合 SignPilot 能力规范的 YAML。
 只输出 YAML，不要 Markdown 代码围栏，不要解释。
@@ -73,8 +83,25 @@ def _strip_fences(text: str) -> str:
 
 
 def _sensitive_key(header_name: str) -> bool:
-    lk = header_name.lower()
-    return lk in SENSITIVE_HEADERS or (lk.startswith("x-") and any(x in lk for x in ("token", "auth", "cookie", "sign")))
+    """白名单语义：不在 PROMPT_SAFE_HEADERS 中的请求头一律视为敏感凭据。"""
+    return str(header_name or "").strip().lower() not in PROMPT_SAFE_HEADERS
+
+
+def _looks_secret(value: str) -> bool:
+    v = str(value or "")
+    if not v:
+        return False
+    if JWT_RE.search(v) or SK_RE.search(v):
+        return True
+    return bool(LONG_TOKEN_RE.fullmatch(v.strip()))
+
+
+def _mask_secrets(text: str, slug: str) -> str:
+    """对正文文本中的疑似 JWT / sk- / 长随机串脱敏为 vault 占位符。"""
+    text = JWT_RE.sub("{{vault.%s.body_jwt}}" % slug, text)
+    text = SK_RE.sub("{{vault.%s.body_sk}}" % slug, text)
+    text = LONG_TOKEN_RE.sub("{{vault.%s.body_token}}" % slug, text)
+    return text
 
 
 def _extract_vault_refs(obj, out: set):
@@ -181,7 +208,7 @@ def _redact_for_prompt(text: str, cid: str = "") -> str:
     slug = slugify(cid or default_id(url))
     lines = ["curl -X %s %s" % (str(parsed.get("method") or "GET").upper(), url)]
     for k, v in (parsed.get("headers") or {}).items():
-        if _sensitive_key(k):
+        if _sensitive_key(k) or _looks_secret(v):
             lines.append("-H '%s: {{vault.%s.%s}}'" % (k, slug, slugify(k)))
         else:
             lines.append("-H '%s: %s'" % (k, v))
@@ -191,17 +218,23 @@ def _redact_for_prompt(text: str, cid: str = "") -> str:
             def _repl(m):
                 return "%s={{vault.%s.body_%s}}" % (m.group(1), slug, slugify(m.group(1)))
             body = _BODY_SECRET_RE.sub(_repl, body)
+            body = _mask_secrets(body, slug)
             lines.append("-d '%s'" % body)
         else:
             def _clean(obj):
                 if isinstance(obj, dict):
-                    return {
-                        k: ("{{vault.%s.body_%s}}" % (slug, slugify(k)))
-                        if TOKEN_FIELD_RE.match(str(k)) and isinstance(v, str) and len(v) >= 4 else _clean(v)
-                        for k, v in obj.items()
-                    }
+                    out = {}
+                    for k, v in obj.items():
+                        ks = str(k)
+                        if isinstance(v, str) and len(v) >= 4 and (TOKEN_FIELD_RE.match(ks) or _looks_secret(v)):
+                            out[k] = "{{vault.%s.body_%s}}" % (slug, slugify(ks))
+                        else:
+                            out[k] = _clean(v)
+                    return out
                 if isinstance(obj, list):
                     return [_clean(v) for v in obj]
+                if isinstance(obj, str):
+                    return _mask_secrets(obj, slug)
                 return obj
             lines.append("-d '%s'" % json.dumps(_clean(body), ensure_ascii=False))
     return "\n".join(lines)

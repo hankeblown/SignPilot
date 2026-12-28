@@ -260,6 +260,44 @@ class TestAiPromptRedaction(unittest.TestCase):
         self.assertEqual(res["secrets"].get("demo_site.cookie"), "session=super-secret-cookie-value")
         self.assertEqual(res["secrets"].get("demo_site.authorization"), "Bearer sk-supersecrettoken123456")
 
+    def test_header_allowlist_and_body_jwt_sk_random_redaction(self):
+        from signpilot.app.ai_builder import PROMPT_SAFE_HEADERS, _redact_for_prompt, _secrets_from_curl
+        jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnopqrstuvwxyz"
+        sk = "sk-proj-abcdef1234567890"
+        rand = "a1b2c3d4e5f6g7h8i9j0k1l2m3n4"
+        curl = (
+            "curl 'https://api.example.com/sign' -X POST "
+            "-H 'Content-Type: application/json' "
+            "-H 'User-Agent: SignPilotTest/1.0' "
+            "-H 'X-Api-Key: custom-header-secret-999' "
+            "-H 'X-Custom: custom-secret-value' "
+            "--data-raw '{\"note\":\"" + jwt + "\",\"key\":\"" + sk + "\",\"rand\":\"" + rand + "\",\"token\":\"body-token-12345\"}'"
+        )
+        self.assertIn("content-type", PROMPT_SAFE_HEADERS)
+        self.assertNotIn("x-api-key", PROMPT_SAFE_HEADERS)
+        prompt = _redact_for_prompt(curl, cid="demo_site")
+        self.assertNotIn("custom-header-secret-999", prompt)
+        self.assertNotIn("custom-secret-value", prompt)
+        self.assertNotIn(jwt, prompt)
+        self.assertNotIn(sk, prompt)
+        self.assertNotIn(rand, prompt)
+        self.assertNotIn("body-token-12345", prompt)
+        self.assertIn("{{vault.demo_site.x_api_key}}", prompt)
+        self.assertIn("{{vault.demo_site.x_custom}}", prompt)
+        # 白名单头原样保留
+        self.assertIn("Content-Type: application/json", prompt)
+        self.assertIn("User-Agent: SignPilotTest/1.0", prompt)
+        # _secrets_from_curl 同步映射所有非白名单头
+        spec = {"request": {"headers": {
+            "X-Api-Key": "{{vault.demo_site.x_api_key}}",
+            "X-Custom": "{{vault.demo_site.x_custom}}",
+            "Content-Type": "application/json",
+        }}}
+        secrets = _secrets_from_curl(curl, spec)
+        self.assertEqual(secrets.get("demo_site.x_api_key"), "custom-header-secret-999")
+        self.assertEqual(secrets.get("demo_site.x_custom"), "custom-secret-value")
+        self.assertNotIn("demo_site.content_type", secrets)
+
 
 class TestCloudLedgerSignature(RuntimeCase):
     def _write(self, payload):
