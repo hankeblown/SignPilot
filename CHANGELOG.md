@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.1.2] - 2026-12-28
+
+### 找回「扫描本机 AI 工具」与云端能力（不阉割功能）
+- **扫描本机 AI 工具**：恢复 v1 的本机扫描器——自动识别 WorkBuddy、Trae CN、Qoder CN、CodeBuddy、Cursor、Windsurf、Kiro、VS Code、Claude Code 以及 Cline / Roo Code / Continue / 通义灵码等扩展；内置支持的平台自动只读查询今日状态并可一键领取，未内置的提供「自动检测」跳转网址检测。
+- 控制台「我的平台」新增「扫描本机」按钮与扫描结果弹窗（`?modal=agents` 深链）；简单模式只显示人话状态，高级模式额外展示识别依据。
+- **云端 GitHub Actions 回归**：恢复 `.github/workflows/daily.yml`（每日北京时间 08:10 运行、失败自动建/追加去重 Issue）；CLI 支持 `SECRETS_JSON` 自动注入为 `SIGNPILOT_SECRET_*`、`--recipe-dir` 与自动扫描 `my_recipes/`；通知支持 `NOTIFY_MODE` 环境变量。
+- 新增 `my_recipes/` 目录；导出云端配置包后可直接上传运行。
+- 测试增至 81 个（新增本机扫描、扫描/查询 API、云端配置包往返、SECRETS_JSON 注入、daily.yml 校验）。
+
 ## [2.1.1] - 2026-12-28
 
 ### 界面重设计（极简主义 · 双模式）

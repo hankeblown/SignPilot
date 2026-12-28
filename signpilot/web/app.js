@@ -622,6 +622,96 @@
     } catch (e) { showMsg("curlMsg", e.message, "err"); }
   }
 
+  // ---------------- 扫描本机 AI 工具 ----------------
+  let agentScanData = null;
+
+  function openAgentModal() {
+    $("agentModal").classList.add("open");
+    $("agentModal").setAttribute("aria-hidden", "false");
+    runAgentScan();
+  }
+
+  function closeAgentModal() {
+    $("agentModal").classList.remove("open");
+    $("agentModal").setAttribute("aria-hidden", "true");
+  }
+
+  async function runAgentScan() {
+    showMsg("agentMsg", "正在扫描本机已安装的 AI 工具…", "ok");
+    $("agentList").innerHTML = "";
+    try {
+      const r = await api("/api/agents/scan", {});
+      if (!r.ok) return showMsg("agentMsg", r.message || "扫描失败", "err");
+      agentScanData = r;
+      const installed = r.installed || [];
+      renderAgentList(installed, null);
+      showMsg("agentMsg", installed.length ? ("共识别到 " + installed.length + " 个本机 AI 工具/扩展") : "没有扫描到常见的第三方 AI 工具", installed.length ? "ok" : "");
+      const nativeIds = installed.filter((a) => a.support === "native" && a.recipe_id).map((a) => a.recipe_id);
+      if (nativeIds.length) {
+        showMsg("agentMsg", "正在只读查询内置平台今日状态…", "ok");
+        const chk = await api("/api/agents/check", { ids: nativeIds });
+        renderAgentList(installed, chk.results || {});
+        showMsg("agentMsg", "共识别到 " + installed.length + " 个本机 AI 工具；内置平台状态已更新（只读查询，不领取）", "ok");
+      }
+      const missing = r.missing_builtin || [];
+      if (!installed.length && missing.length) {
+        $("agentList").innerHTML = '<div class="empty">内置支持的 ' + esc(missing.map((x) => x.name).join("、")) + " 当前未检测到客户端；安装并登录后重新扫描即可。</div>";
+      }
+    } catch (e) {
+      showMsg("agentMsg", "扫描失败：" + e.message, "err");
+    }
+  }
+
+  function renderAgentList(installed, checks) {
+    const box = $("agentList");
+    if (!installed.length) {
+      box.innerHTML = '<div class="empty">没有发现本机 AI 工具</div>';
+      return;
+    }
+    box.innerHTML = installed.map((a) => {
+      let right = "";
+      if (a.support === "native" && a.recipe_id) {
+        const r = checks && checks[a.recipe_id];
+        let chip = '<span class="chip">查询中</span>';
+        if (r) {
+          const cls = r.status === "FAILED" ? "err" : (OK_STATUS.includes(r.status) ? "ok" : "");
+          const txt = r.status === "ALREADY" ? "今天已领" : (r.status === "READY" ? "今天可领" : (r.status === "FAILED" ? (r.error_code === "TIMEOUT" ? "查询超时" : "未登录/不可用") : (ST[r.status] || r.status)));
+          chip = '<span class="chip ' + cls + '" title="' + esc(r.message || "") + '">' + esc(txt) + "</span>";
+        }
+        right = chip + '<button class="btn btn-sm btn-primary" data-agent-claim="' + esc(a.recipe_id) + '">领取</button>';
+      } else if (a.support === "url") {
+        right = '<span class="muted">未内置</span><button class="btn btn-sm" data-agent-url="' + esc(a.points_url || "") + '">自动检测</button>';
+      } else {
+        right = '<span class="muted">无每日签到</span>';
+      }
+      return '<div class="agent-row">' +
+        '<div class="svc-avatar">' + esc((a.name || "?").slice(0, 1).toUpperCase()) + "</div>" +
+        '<div class="agent-main"><div class="svc-title-row"><span class="svc-name">' + esc(a.name) + "</span>" +
+          (a.support === "native" ? '<span class="tag brand simple-only">内置支持</span>' : "") +
+          (a.evidence ? '<span class="tag advanced-only">' + esc(a.evidence) + "</span>" : "") +
+        "</div>" +
+        '<div class="svc-msg" title="' + esc(a.note || "") + '">' + esc(a.note || "") + "</div></div>" +
+        '<div class="svc-side">' + right + "</div>" +
+      "</div>";
+    }).join("");
+    box.querySelectorAll("[data-agent-claim]").forEach((btn) => {
+      btn.onclick = () => {
+        const rid = btn.getAttribute("data-agent-claim");
+        closeAgentModal();
+        claim([rid]);
+      };
+    });
+    box.querySelectorAll("[data-agent-url]").forEach((btn) => {
+      btn.onclick = () => {
+        const url = btn.getAttribute("data-agent-url");
+        closeAgentModal();
+        openAddModal();
+        $("urlInput").value = url;
+        runUrlDetect();
+      };
+    });
+  }
+
   // ---------------- 设置 ----------------
   function openSettings() {
     const d = state.data || {};
@@ -699,6 +789,11 @@
   $("modeSimple").onclick = () => setMode("simple", true);
   $("modeAdvanced").onclick = () => setMode("advanced", true);
   $("btnClaimAll").onclick = () => claim(null);
+  $("btnScanAgents").onclick = openAgentModal;
+  $("agentModalClose").onclick = closeAgentModal;
+  $("agentModalOk").onclick = closeAgentModal;
+  $("agentRescan").onclick = runAgentScan;
+  $("agentModal").addEventListener("click", (e) => { if (e.target === $("agentModal")) closeAgentModal(); });
   $("btnAdd").onclick = openAddModal;
   $("addModalClose").onclick = closeAddModal;
   $("addModal").addEventListener("click", (e) => { if (e.target === $("addModal")) closeAddModal(); });
@@ -733,7 +828,7 @@
   $("btnCopyMcp").onclick = () => copyText($("mcpSnippet").textContent, "MCP 配置");
   $("btnCopyCli").onclick = () => copyText($("cliSnippet").textContent, "常用命令");
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { closeModal(); closeAddModal(); closeSettings(); }
+    if (e.key === "Escape") { closeModal(); closeAddModal(); closeSettings(); closeAgentModal(); }
   });
 
   // ---------------- 初始化 ----------------
@@ -752,12 +847,14 @@
     const modal = q.get("modal");
     if (modal === "add") openAddModal();
     else if (modal === "settings") openSettings();
+    else if (modal === "agents") openAgentModal();
   } catch (_) {}
   applyTheme(savedTheme);
   setMode(savedMode, false);
   refresh();
   setInterval(() => {
-    const anyOpen = $("modal").classList.contains("open") || $("addModal").classList.contains("open") || $("settingsModal").classList.contains("open");
+    const anyOpen = $("modal").classList.contains("open") || $("addModal").classList.contains("open") ||
+      $("settingsModal").classList.contains("open") || $("agentModal").classList.contains("open");
     if (!document.hidden && !state.busy && !anyOpen) refresh();
   }, 3000);
 })();

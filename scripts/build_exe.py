@@ -46,6 +46,7 @@ def main() -> int:
         "--hidden-import", "signpilot.interfaces.scheduler",
         "--hidden-import", "signpilot.interfaces.autostart",
         "--hidden-import", "signpilot.infra.url_detect",
+        "--hidden-import", "signpilot.infra.agent_scan",
         "--hidden-import", "signpilot.infra.login_capture",
         "--hidden-import", "signpilot.infra.cdp_client",
         "--hidden-import", "signpilot.infra.edge_win",

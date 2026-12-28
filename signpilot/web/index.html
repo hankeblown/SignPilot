@@ -67,6 +67,7 @@
         </div>
         <div class="card-head-actions">
           <span class="muted" id="svcCount"></span>
+          <button class="btn btn-sm" id="btnScanAgents">扫描本机</button>
           <button class="btn btn-sm" id="btnAdd">添加平台</button>
         </div>
       </div>
@@ -151,6 +152,27 @@
       <div class="modal-actions">
         <button class="btn" id="modalCancel">取消</button>
         <button class="btn btn-primary" id="modalOk">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 扫描本机 AI 工具 -->
+  <div class="modal" id="agentModal" aria-hidden="true">
+    <div class="modal-card wide" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h3>扫描本机 AI 工具</h3>
+        <button class="icon-btn sm" id="agentModalClose" aria-label="关闭">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <p class="modal-desc">自动识别电脑里已安装的 AI 客户端与编程扩展。内置支持的平台可只读查询今日状态并直接领取，其他平台可一键跳转网址检测。</p>
+      <div class="modal-body">
+        <div class="inline-msg" id="agentMsg"></div>
+        <div id="agentList" class="agent-list"></div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" id="agentRescan">重新扫描</button>
+        <button class="btn btn-primary" id="agentModalOk">完成</button>
       </div>
     </div>
   </div>

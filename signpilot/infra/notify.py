@@ -105,7 +105,7 @@ class Notifier:
         return 200 <= r.status < 300
 
     def notify(self, results: list, force: bool = False) -> dict:
-        mode = str(self.settings.get("notify_mode") or MODE_ON_FAIL)
+        mode = os.environ.get("NOTIFY_MODE") or str(self.settings.get("notify_mode") or MODE_ON_FAIL)
         if not force and not should_notify(mode, results):
             return {"sent": False, "reason": "按通知策略本次不打扰", "mode": mode}
         title, body = format_summary(results)

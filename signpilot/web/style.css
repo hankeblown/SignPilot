@@ -262,6 +262,11 @@ table.ledger .real { color: var(--brand-text); font-weight: 600; }
 .log-line.ok { color: var(--brand-text); }
 .log-line.error { color: var(--danger); }
 
+.agent-list { display: grid; gap: var(--sp-8); }
+.agent-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--sp-12); align-items: center; padding: var(--sp-12); border-radius: var(--radius-sm); background: var(--surface-2); }
+.agent-main { min-width: 0; }
+.agent-row .svc-side { gap: var(--sp-8); }
+
 .empty { padding: var(--sp-24) var(--sp-12); text-align: center; color: var(--muted); font: 400 var(--text-caption) var(--font-sans); }
 .footer { text-align: center; color: var(--muted); font: 400 var(--text-caption) var(--font-sans); padding-top: var(--sp-8); }
 

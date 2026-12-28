@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import sys
 import time
 
@@ -10,6 +11,31 @@ from ..core.errors import SignPilotError
 from ..core.manifest import load_capability_file
 from ..runtime import Runtime
 from .. import yamlutil
+
+
+def _inject_secrets_from_json():
+    """云端支持：把 GitHub Actions 的 SECRETS_JSON 注入为 SIGNPILOT_SECRET_* 环境变量。"""
+    raw = os.environ.get("SECRETS_JSON")
+    if not raw:
+        return
+    try:
+        data = json.loads(raw)
+    except Exception:
+        return
+    if not isinstance(data, dict):
+        return
+    for k, v in data.items():
+        if not v or not isinstance(v, str):
+            continue
+        if str(k).startswith("SIGNPILOT_SECRET_"):
+            os.environ.setdefault(str(k), v)
+        else:
+            name = "SIGNPILOT_SECRET_" + re.sub(r"[^A-Za-z0-9]", "_", str(k)).upper()
+            os.environ.setdefault(name, v)
+
+
+def _rt(args):
+    return Runtime(args.home or None, extra_dirs=getattr(args, "recipe_dir", None) or None)
 
 
 def _print_json(obj):
@@ -41,7 +67,7 @@ def _exit_code(res: dict) -> int:
 
 # ---------------- 子命令 ----------------
 def cmd_init(args):
-    rt = Runtime(args.home or None)
+    rt = _rt(args)
     print(f"数据目录已就绪：{rt.home}")
     print("  - capabilities/  能力 manifest")
     print("  - vault.bin      加密保险箱")
@@ -51,7 +77,7 @@ def cmd_init(args):
 
 
 def cmd_doctor(args):
-    rt = Runtime(args.home or None)
+    rt = _rt(args)
     caps = rt.registry.list()
     report = rt.ledger.report(30)
     print(f"SignPilot {__version__}")
@@ -66,7 +92,7 @@ def cmd_doctor(args):
 
 
 def cmd_capability(args):
-    rt = Runtime(args.home or None)
+    rt = _rt(args)
     sub = args.cap_cmd or "list"
     if sub == "list":
         caps = rt.registry.list()
@@ -123,7 +149,7 @@ def cmd_capability(args):
 
 
 def cmd_vault(args):
-    rt = Runtime(args.home or None)
+    rt = _rt(args)
     sub = args.vault_cmd or "status"
     if sub == "set":
         value = args.value
@@ -148,7 +174,7 @@ def cmd_vault(args):
 
 
 def cmd_run(args):
-    rt = Runtime(args.home or None)
+    rt = _rt(args)
     ids = [x.strip() for x in (args.ids or "").split(",") if x.strip()] or None
     res = rt.runner.run(ids=ids, action="claim", dry_run=args.dry_run, confirm=args.yes)
     if args.json:
@@ -167,7 +193,7 @@ def cmd_run(args):
 
 
 def cmd_status(args):
-    rt = Runtime(args.home or None)
+    rt = _rt(args)
     ids = [x.strip() for x in (args.ids or "").split(",") if x.strip()] or None
     res = rt.runner.run(ids=ids, action="status")
     if args.json:
@@ -178,7 +204,7 @@ def cmd_status(args):
 
 
 def cmd_ledger(args):
-    rt = Runtime(args.home or None)
+    rt = _rt(args)
     if args.verify:
         v = rt.ledger.verify_chain()
         _print_json(v)
@@ -197,7 +223,7 @@ def cmd_ledger(args):
 
 
 def cmd_report(args):
-    rt = Runtime(args.home or None)
+    rt = _rt(args)
     rep = rt.ledger.report(days=args.days)
     if args.json:
         _print_json(rep)
@@ -215,7 +241,7 @@ def cmd_report(args):
 
 
 def cmd_heal(args):
-    rt = Runtime(args.home or None)
+    rt = _rt(args)
     res = rt.compiler.heal(args.id, apply=args.apply)
     if args.json:
         _print_json(res)
@@ -232,7 +258,7 @@ def cmd_heal(args):
 
 def cmd_import_curl(args):
     from ..app.import_service import build_manifest_from_curl
-    rt = Runtime(args.home or None)
+    rt = _rt(args)
     raw = args.curl or ""
     if not raw:
         if args.source and args.source != "-":
@@ -259,7 +285,7 @@ def cmd_import_curl(args):
 
 def cmd_mcp(args):
     from .mcp_server import serve
-    rt = Runtime(args.home or None)
+    rt = _rt(args)
     serve(rt)
     return 0
 
@@ -267,7 +293,7 @@ def cmd_mcp(args):
 def cmd_serve(args):
     from .http_api import ApiServer
     from .scheduler import DailyScheduler
-    rt = Runtime(args.home or None)
+    rt = _rt(args)
     srv = ApiServer(rt, port=args.port)
     srv.start()
     print(f"SignPilot 控制台：{srv.url}", flush=True)
@@ -301,7 +327,7 @@ def cmd_desktop(args):
     from .desktop import hide_console_window, run_desktop
     if getattr(args, "background", False) or getattr(args, "hide_console", False):
         hide_console_window()
-    rt = Runtime(args.home or None)
+    rt = _rt(args)
     return run_desktop(
         rt,
         background=bool(getattr(args, "background", False)),
@@ -313,7 +339,7 @@ def cmd_desktop(args):
 
 def cmd_export(args):
     from ..app.export_service import export_bundle, prepare_cloud_bundle
-    rt = Runtime(args.home or None)
+    rt = _rt(args)
     if args.cloud:
         res = prepare_cloud_bundle(rt)
         if args.json:
@@ -333,12 +359,12 @@ def cmd_export(args):
 
 def cmd_demo(args):
     from .demo import run_demo
-    rt = Runtime(args.home or None)
+    rt = _rt(args)
     return run_demo(rt, serve=not args.no_serve, open_browser=args.open, port=args.port)
 
 
 def cmd_config(args):
-    rt = Runtime(args.home or None)
+    rt = _rt(args)
     if args.set:
         updates = {}
         for pair in args.set:
@@ -368,6 +394,7 @@ def build_parser():
     p.add_argument("--version", action="version", version=f"SignPilot {__version__}")
     p.add_argument("--background", action="store_true", help="后台模式（开机自启用）：不打开窗口，驻留托盘与定时器")
     p.add_argument("--autorun", action="store_true", help="启动后立即领取一次")
+    p.add_argument("--recipe-dir", action="append", default=[], help="额外加载 YAML 配方目录（可多次指定）")
     sub = p.add_subparsers(dest="cmd")
 
     sub.add_parser("init", help="初始化数据目录")
@@ -448,6 +475,7 @@ def build_parser():
 
 
 def main(argv=None) -> int:
+    _inject_secrets_from_json()
     # Windows 控制台 / 管道默认可能是 GBK；统一为 UTF-8，保证中文输出与 JSON / MCP 协议一致
     for _stream in (sys.stdout, sys.stderr):
         try:
@@ -460,7 +488,7 @@ def main(argv=None) -> int:
         # 无参数（例如双击 exe）：启动桌面壳（托盘 + 独立 Edge 窗口 + 后台定时）
         from .desktop import hide_console_window, run_desktop
         hide_console_window()
-        rt = Runtime(args.home or None)
+        rt = _rt(args)
         return run_desktop(
             rt, background=bool(args.background), open_window=not args.background,
             autorun=bool(args.autorun),

@@ -19,17 +19,30 @@ def default_home() -> str:
 
 
 class Runtime:
-    def __init__(self, home: str = None):
+    def __init__(self, home: str = None, extra_dirs=None):
         self.home = str(Path(home or default_home()).expanduser())
         self.capabilities_dir = os.path.join(self.home, "capabilities")
         os.makedirs(self.capabilities_dir, exist_ok=True)
+
+        # 配方目录优先级（后者覆盖前者）：公共 my_recipes → 额外目录 → 用户 capabilities
+        dirs = []
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for d in (os.path.join(os.getcwd(), "my_recipes"), os.path.join(repo_root, "my_recipes")):
+            ad = os.path.abspath(d)
+            if os.path.isdir(ad) and ad not in dirs:
+                dirs.append(ad)
+        for d in list(extra_dirs or []):
+            ad = os.path.abspath(str(d))
+            if d and os.path.isdir(ad) and ad not in dirs:
+                dirs.append(ad)
+        dirs.append(self.capabilities_dir)
 
         self.settings = Settings(os.path.join(self.home, "settings.json"))
         self.vault = Vault(os.path.join(self.home, "vault.bin"))
         self.storage = Storage(os.path.join(self.home, "history.db"))
         self.http = HttpClient()
         self.ledger = LedgerService(self.storage, self.vault, self.settings)
-        self.registry = CapabilityService([self.capabilities_dir])
+        self.registry = CapabilityService(dirs)
         self.policy = PolicyEngine(self.settings)
         self.notifier = Notifier(self.settings, self.vault, self.http)
         self.runner = RunService(

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "signpilot"
-version = "2.1.1"
+version = "2.1.2"
 description = "Local-first personal agent action layer: MCP server, capability sandbox, self-healing recipes, verifiable ledger."
 readme = "README.md"
 requires-python = ">=3.9"

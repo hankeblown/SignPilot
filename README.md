@@ -7,7 +7,7 @@
   <a href="#"><img alt="Zero runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-10b981"></a>
   <a href="#-mcp-server"><img alt="MCP Native" src="https://img.shields.io/badge/MCP-native-0f172a"></a>
   <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/License-MIT-yellow"></a>
-  <a href="#-测试与质量"><img alt="Tests" src="https://img.shields.io/badge/tests-76%20passing-10b981"></a>
+  <a href="#-测试与质量"><img alt="Tests" src="https://img.shields.io/badge/tests-81%20passing-10b981"></a>
 </p>
 
 <p align="center">
@@ -81,6 +81,9 @@ python -m signpilot demo --open
   </tr>
 </table>
 
+<p align="center"><img src="docs/assets/agents.png" alt="扫描本机 AI 工具" width="72%" /></p>
+<p align="center"><sub>扫描本机：自动识别已安装的 AI 客户端/扩展，内置平台只读查询今日状态并可一键领取，未内置的可一键跳转网址检测</sub></p>
+
 ---
 
 ## 核心特性
@@ -90,6 +93,8 @@ python -m signpilot demo --open
 | **桌面应用体验** | 双击 `SignPilot.exe`：无黑窗、独立 Edge 窗口（无地址栏）、系统托盘常驻、关窗不退出、单实例唤醒；后台定时与开机自启 |
 | **MCP Server** | 6 个工具：`list_services` / `check_status` / `claim` / `vault_status` / `explain_failure` / `report`；stdio 协议，零依赖实现 |
 | **内置本机适配器** | WorkBuddy / Trae CN / Qoder CN 免设置直接领：只读本机登录态、不填 Cookie、自动二次核验 |
+| **扫描本机 AI 工具** | 一键识别已安装的 AI 客户端与编程扩展（WorkBuddy / Trae / Qoder / CodeBuddy / Cursor / Windsurf / Kiro / VS Code / Claude Code / Cline 等）；内置平台只读查询今日状态并可领取，其余可跳转网址检测 |
+| **云端 GitHub Actions** | 每日北京时间 08:10 自动领取；`SECRETS_JSON` 自动注入 Secret、支持 `my_recipes/` 与 `--recipe-dir`；失败自动创建/追加去重 Issue 告警 |
 | **网址自动检测** | 粘贴网址 → 读取该站 Cookie 或弹出独立登录小窗口扫码 → 分析页面/JS → 发现签到接口 → 生成带权限声明的候选 manifest |
 | **登录小窗口** | 独立 Edge profile + 官方 DevTools 协议读取 Cookie（含 HttpOnly），不碰个人浏览器，检测完成自动关闭 |
 | **能力沙箱** | 每个能力必须声明 `permissions.network.hosts`、`methods`、`secrets`、`side_effects`；越界即拒绝并写审计 |
@@ -181,6 +186,14 @@ SignPilot.exe --background       # 后台模式：不弹窗，只驻留托盘与
 SignPilot.exe --autorun          # 启动后立即领取一次
 SignPilot.exe desktop --no-window --autorun
 ```
+
+### 云端托管（GitHub Actions，电脑关机也能领）
+
+1. 打开控制台「设置 → 生成云端配置包（zip）」，解压后把 `my_recipes/` 文件夹上传到 Fork 仓库根目录。
+2. 在仓库 `Settings → Secrets and variables → Actions` 按清单逐个添加 Secret（如 `DEMO_STATION_TOKEN`、`NOTIFY_WEBHOOK`）。
+3. 打开仓库 `Actions` 页启用 **SignPilot Daily Cloud**，可先点 `Run workflow` 手动试跑；之后每天北京时间 08:10 自动执行，失败会自动创建或追加去重 Issue 提醒。
+
+> 本地 CLI 也支持云端同款方式：`python -m signpilot --home .signpilot-cloud run --yes --json`；设置环境变量 `SECRETS_JSON` 即可自动注入 `SIGNPILOT_SECRET_*`，`my_recipes/` 与 `--recipe-dir` 会被自动加载。
 
 ### 接入 AI 助手（MCP）
 
@@ -421,11 +434,12 @@ signpilot-v2/
 │   ├── runtime.py            # 依赖装配
 │   ├── settings.py
 │   └── yamlutil.py           # 零依赖 YAML 子集解析/序列化
-├── tests/                    # 76 个离线测试
+├── tests/                    # 81 个离线测试
 ├── examples/capabilities/    # 能力示例
-├── docs/                     # 架构、规范、快速开始、路线图、截图与 SVG 资产
+├── my_recipes/               # 云端共享配方目录（上传到 GitHub 后由 Actions 执行）
+├── docs/                     # 架构、规范、快速开始、路线图、界面方案、截图与 SVG 资产
 ├── scripts/                  # build_exe.py / exe_entry.py / check_examples.py
-├── .github/workflows/ci.yml  # 多平台测试 + 示例校验 + Demo 冒烟
+├── .github/workflows/        # ci.yml（多平台测试）+ daily.yml（云端每日领取 + 失败 Issue）
 ├── pyproject.toml
 ├── LICENSE
 └── README.md
@@ -436,7 +450,7 @@ signpilot-v2/
 ## 测试与质量
 
 ```bash
-python -m unittest discover -s tests -v     # 76 个测试，全离线
+python -m unittest discover -s tests -v     # 81 个测试，全离线
 python scripts/check_examples.py            # 校验示例能力与安全 lint
 ```
 
@@ -447,6 +461,7 @@ python scripts/check_examples.py            # 校验示例能力与安全 lint
 - **运行器**：首次确认、dry-run 无副作用、缺少密钥跳过、401 分类、断言失败、无断言不记成功、核验失败、未核验只记估算、代码能力 opt-in 与云端拒绝、内置本机适配器执行与核验、授权撤销、异常时释放运行锁、错误详情脱敏。
 - **自愈**：失败 → 候选探测 → dry-run → 人工确认应用 → 再次领取成功 → 幂等；不可达与代码能力拒绝。
 - **桌面与平台接入**：调度器多时间点/补跑/防重复；开机自启命令与安全探测；网址自动检测（JS bundle 发现接口、生成 manifest、保存 Cookie 入保险箱）；云端配置包 zip 与导出；新 API 端点（URL 检测、cURL 导入、自启、导出、窗口打开）。
+- **扫描与云端**：本机 AI 工具/扩展扫描（虚拟目录与扩展名）；`/api/agents/scan` 与只读 `/api/agents/check`；云端配置包 → `my_recipes/` 往返 + 环境变量密钥；`SECRETS_JSON` 注入；`daily.yml` 工作流校验。
 - **接口**：MCP 握手 / 工具列表 / 工具调用 / stdio 子进程；本地 API 的令牌、Host、Origin 校验，领取确认流、自愈接口、授权撤销、设置更新；CLI Demo 与 `--json`。
 - **兼容性**：Windows 使用 DPAPI、其他平台使用 HMAC 回退；CI 在 Ubuntu 与 Windows、Python 3.9 / 3.12 上运行。
 

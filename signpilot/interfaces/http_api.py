@@ -3,6 +3,7 @@ import json
 import os
 import secrets
 import threading
+import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -280,6 +281,47 @@ class ApiServer:
                         "ok": True, "recipe_id": saved.id, "warnings": built["warnings"],
                         "lint": rt.registry.lint(saved),
                     })
+                if path == "/api/agents/scan":
+                    from ..infra.agent_scan import scan_installed_agents
+                    res = scan_installed_agents()
+                    return self._json(200, {"ok": True, **res})
+                if path == "/api/agents/check":
+                    ids = [str(x) for x in (body.get("ids") or []) if str(x).strip()]
+                    if not ids:
+                        return self._json(200, {"ok": True, "results": {}})
+                    # 只读状态查询：每个适配器独立线程 + 超时（部分客户端探测较慢，不能阻塞界面）
+                    out = {}
+                    timeout = float(body.get("timeout") or 6.0)
+
+                    def _one(rid):
+                        cap = rt.registry.get(rid)
+                        if cap is None:
+                            out[rid] = {"service_id": rid, "status": "FAILED", "message": "未找到该能力"}
+                            return
+                        try:
+                            if getattr(cap, "runtime", "") == "python":
+                                res = rt.runner._execute_builtin(cap, "status")
+                            else:
+                                res = rt.runner._execute_status(cap)
+                            out[rid] = {"service_id": rid, "name": cap.name, **res.to_dict()}
+                        except Exception as exc:
+                            out[rid] = {"service_id": rid, "status": "FAILED", "message": str(exc)[:120]}
+
+                    threads = []
+                    for rid in ids:
+                        t = threading.Thread(target=_one, args=(rid,), daemon=True)
+                        t.start()
+                        threads.append((rid, t))
+                    deadline = time.time() + max(1.0, timeout)
+                    for rid, t in threads:
+                        t.join(max(0.0, deadline - time.time()))
+                    for rid, _t in threads:
+                        if rid not in out:
+                            out[rid] = {
+                                "service_id": rid, "status": "FAILED", "error_code": "TIMEOUT",
+                                "message": "查询超时（客户端响应较慢），可稍后重试或直接领取",
+                            }
+                    return self._json(200, {"ok": True, "results": out})
                 if path == "/api/cloud/prepare":
                     from ..app.export_service import prepare_cloud_bundle
                     return self._json(200, prepare_cloud_bundle(rt))
