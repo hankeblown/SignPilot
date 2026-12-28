@@ -19,6 +19,8 @@ DEFAULTS = {
     "schedule_catchup": True,       # 错过时间后补跑最近一次
     "auto_exit": False,
     "exit_delay_ms": 3000,
+    "ai_base_url": "https://api.openai.com/v1",
+    "ai_model": "",
 }
 
 

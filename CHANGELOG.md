@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.2.0] - 2026-12-28
+
+### 补齐最后三项能力（AI 配方助手 / 领完自动退出 / 云端账本回传）
+- **AI 配方助手**：高级模式「添加平台 → AI 配方助手」，接入任意 OpenAI 兼容 `/chat/completions` 接口，根据 cURL 或一句话描述生成合规的 v2 manifest；未配置 AI 接口时自动降级为本地 cURL 规则解析。
+  - 安全兜底：强制 `runtime: http`（拒绝 command/python）、`permissions.network.hosts` 只保留目标域名、`secrets` 由 `{{vault.xxx}}` 引用推导、拒绝包含明文敏感头的输出、保存前走 manifest 校验与 lint；预览与保存分离（10 分钟一次性 token）。
+  - 设置里新增 AI Base URL / 模型 / API Key（存保险箱 `ai.key`）；也可用环境变量 `OPENAI_API_KEY`。
+- **领完自动退出**：高级设置新增「领完后自动退出（桌面模式）」，桌面壳在全部任务成功且无待确认项时按 `exit_delay_ms` 倒计时退出；失败或有待确认项时保持运行。
+- **云端账本回传**：`daily.yml` 增加 `--ledger-out .signpilot-cloud/ledger-export.json`，上传 artifact 并把快照提交到 `cloud-ledger/latest.json`；桌面端 `signpilot import-ledger <路径或 URL>` 或高级设置「导入云端账本」幂等合并进本地账本、纳入哈希链，热力图与价值报告可统计云端领取。
+- 测试增至 90 个（新增 AI 助手、自动退出判定、云端账本导入/导出与 API 用例）。
+
 ## [2.1.2] - 2026-12-28
 
 ### 找回「扫描本机 AI 工具」与云端能力（不阉割功能）

@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   issues: write
 
 concurrency:
@@ -33,7 +33,30 @@ jobs:
           # 自动把仓库 Secrets 注入为 SIGNPILOT_SECRET_<KEY> 环境变量：
           # 例如 Secrets 里添加 MYSITE_COOKIE，会自动匹配配方中的 {{vault.mysite.cookie}}
           SECRETS_JSON: ${{ toJSON(secrets) }}
-        run: python -m signpilot --home .signpilot-cloud run --yes --json
+        run: python -m signpilot --home .signpilot-cloud run --yes --json --ledger-out .signpilot-cloud/ledger-export.json
+
+      - name: Upload cloud ledger artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: signpilot-cloud-ledger
+          path: .signpilot-cloud/ledger-export.json
+          if-no-files-found: ignore
+
+      - name: Commit cloud ledger snapshot (for desktop import)
+        if: always()
+        run: |
+          if [ -f .signpilot-cloud/ledger-export.json ]; then
+            mkdir -p cloud-ledger
+            cp .signpilot-cloud/ledger-export.json cloud-ledger/latest.json
+            git config user.name "signpilot-bot"
+            git config user.email "signpilot-bot@users.noreply.github.com"
+            git add cloud-ledger/latest.json
+            if ! git diff --cached --quiet; then
+              git commit -m "chore: update cloud ledger $(date -u +%F)"
+              git push
+            fi
+          fi
 
       - name: Notify via issue on failure (deduplicated)
         if: failure()

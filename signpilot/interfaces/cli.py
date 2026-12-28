@@ -173,10 +173,74 @@ def cmd_vault(args):
     return 0
 
 
+def _write_ledger_export(path: str, res: dict) -> str:
+    """把本次运行结果导出为云端账本 JSON（供桌面端 import-ledger 回传合并）。"""
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    rows = []
+    for item in res.get("results") or []:
+        rows.append({
+            "ts": now,
+            "service_id": item.get("service_id") or "",
+            "service_name": item.get("name") or item.get("service_id") or "",
+            "action": item.get("action") or "claim",
+            "status": item.get("status") or "",
+            "amount_real": int(item.get("amount_real") or 0),
+            "amount_estimated": int(item.get("amount_estimated") or 0),
+            "verified": bool(item.get("verified")),
+            "message": item.get("message") or "",
+            "error_code": item.get("error_code") or "",
+            "runner": "cloud",
+        })
+    out_path = os.path.abspath(path)
+    parent = os.path.dirname(out_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(out_path, "w", encoding="utf-8") as fh:
+        json.dump({"app": "SignPilot", "version": __version__, "exported_at": now, "runs": rows}, fh, ensure_ascii=False, indent=2)
+    return out_path
+
+
+def cmd_import_ledger(args):
+    rt = _rt(args)
+    path = args.path
+    if path.startswith(("http://", "https://")):
+        import urllib.request
+        try:
+            with urllib.request.urlopen(path, timeout=20) as resp:
+                data = json.loads(resp.read(5 * 1024 * 1024).decode("utf-8"))
+        except Exception as exc:
+            print(f"下载云端账本失败：{exc}", file=sys.stderr)
+            return 1
+    else:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except Exception as exc:
+            print(f"读取云端账本失败：{exc}", file=sys.stderr)
+            return 1
+    rows = data.get("runs") if isinstance(data, dict) else data
+    if not isinstance(rows, list):
+        print("云端账本格式不正确（需要 {runs: [...]} 或数组）", file=sys.stderr)
+        return 1
+    res = rt.ledger.import_cloud_rows(rows)
+    rt.ledger.audit("user", "ledger.import_cloud", path[:120], "ok", f"inserted={res['inserted']} skipped={res['skipped']}")
+    if args.json:
+        _print_json(res)
+    else:
+        print(f"云端账本已导入：新增 {res['inserted']} 条，跳过重复 {res['skipped']} 条")
+    return 0
+
+
 def cmd_run(args):
     rt = _rt(args)
     ids = [x.strip() for x in (args.ids or "").split(",") if x.strip()] or None
     res = rt.runner.run(ids=ids, action="claim", dry_run=args.dry_run, confirm=args.yes)
+    out_path = getattr(args, "ledger_out", "") or os.environ.get("SIGNPILOT_LEDGER_OUT") or ""
+    if out_path and not args.dry_run:
+        try:
+            res["ledger_out"] = _write_ledger_export(out_path, res)
+        except Exception as exc:
+            res["ledger_out_error"] = str(exc)[:160]
     if args.json:
         _print_json(res)
     elif res.get("dry_run"):
@@ -420,6 +484,11 @@ def build_parser():
     s.add_argument("--dry-run", action="store_true")
     s.add_argument("--yes", "-y", action="store_true", help="确认授权")
     s.add_argument("--json", action="store_true")
+    s.add_argument("--ledger-out", default="", help="把本次运行结果导出为云端账本 JSON（也可用环境变量 SIGNPILOT_LEDGER_OUT）")
+
+    s = sub.add_parser("import-ledger", help="导入云端账本（文件路径或 URL），幂等合并进本地账本与哈希链")
+    s.add_argument("path", help="云端账本 JSON 路径或 URL")
+    s.add_argument("--json", action="store_true")
 
     s = sub.add_parser("status", help="只读查询今日状态（不写账本）")
     s.add_argument("--ids", default="")
@@ -500,6 +569,7 @@ def main(argv=None) -> int:
         "vault": cmd_vault,
         "run": cmd_run,
         "status": cmd_status,
+        "import-ledger": cmd_import_ledger,
         "ledger": cmd_ledger,
         "report": cmd_report,
         "heal": cmd_heal,

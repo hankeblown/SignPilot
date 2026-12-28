@@ -502,6 +502,8 @@
     $("urlOptions").innerHTML = "";
     showMsg("urlMsg", "", "");
     showMsg("curlMsg", "", "");
+    showMsg("aiMsg", "", "");
+    $("aiResult").innerHTML = "";
     $("addModal").classList.add("open");
     $("addModal").setAttribute("aria-hidden", "false");
   }
@@ -712,6 +714,52 @@
     });
   }
 
+  async function aiBuild() {
+    const input = ($("aiInput").value || "").trim();
+    if (!input) return showMsg("aiMsg", "请粘贴 cURL 或描述你的需求。", "err");
+    $("btnAiBuild").disabled = true;
+    $("btnAiBuild").textContent = "生成中…";
+    showMsg("aiMsg", "正在生成配方…", "ok");
+    $("aiResult").innerHTML = "";
+    try {
+      const r = await api("/api/ai/build", {
+        input, id: ($("aiId").value || "").trim(), name: ($("aiName").value || "").trim(),
+      });
+      if (!r.ok) { showMsg("aiMsg", r.message || "生成失败", "err"); return; }
+      const srcText = r.source === "local-rules" ? "未配置 AI 接口，已用本地 cURL 规则生成" : "AI 已生成候选配方";
+      showMsg("aiMsg", srcText + (r.secrets_count ? "（自动提取 " + r.secrets_count + " 个密钥）" : ""), "ok");
+      $("aiResult").innerHTML = '<pre class="code">' + esc(r.yaml) + "</pre>" +
+        ((r.warnings || []).length ? '<div class="hint">' + esc(r.warnings.join("；")) + "</div>" : "") +
+        '<div class="form-row"><button class="btn btn-primary" id="btnAiSave">保存并使用</button></div>';
+      $("btnAiSave").onclick = async () => {
+        try {
+          const saved = await api("/api/ai/build", { apply: true, token: r.token });
+          if (!saved.ok) return showMsg("aiMsg", saved.message || "保存失败", "err");
+          toast("已保存能力：" + saved.recipe_id);
+          closeAddModal();
+          await refresh();
+        } catch (e) { showMsg("aiMsg", e.message, "err"); }
+      };
+    } catch (e) {
+      showMsg("aiMsg", e.message, "err");
+    } finally {
+      $("btnAiBuild").disabled = false;
+      $("btnAiBuild").textContent = "AI 生成配方";
+    }
+  }
+
+  async function importCloudLedger() {
+    const path = ($("setCloudLedgerPath").value || "").trim();
+    if (!path) return showMsg("setExportMsg", "请填写云端账本 JSON 文件路径。", "err");
+    try {
+      const r = await api("/api/ledger/import", { path });
+      showMsg("setExportMsg", "已导入云端账本：新增 " + r.inserted + " 条，跳过重复 " + r.skipped + " 条", "ok");
+      await refresh();
+    } catch (e) {
+      showMsg("setExportMsg", e.message, "err");
+    }
+  }
+
   // ---------------- 设置 ----------------
   function openSettings() {
     const d = state.data || {};
@@ -724,7 +772,12 @@
     $("setWebhook").value = "";
     $("setAutostart").checked = !!d.autostart;
     $("setAllowCode").checked = !!cfg.allow_local_code;
+    $("setAutoExit").checked = !!cfg.auto_exit;
     $("setTheme").value = document.documentElement.getAttribute("data-theme") || "light";
+    $("setAiBaseUrl").value = cfg.ai_base_url || "https://api.openai.com/v1";
+    $("setAiModel").value = cfg.ai_model || "";
+    $("setAiKey").value = "";
+    $("setCloudLedgerPath").value = "";
     $("setSchedNext").textContent = (d.schedule_next && d.schedule_next.next_text) ? "下次执行：" + d.schedule_next.next_text : "定时当前未开启";
     showMsg("setMsg", "", "");
     showMsg("setExportMsg", "", "");
@@ -748,10 +801,15 @@
         notify_mode: $("setNotifyMode").value,
         notify_type: $("setNotifyType").value,
         allow_local_code: $("setAllowCode").checked,
+        auto_exit: $("setAutoExit").checked,
+        ai_base_url: ($("setAiBaseUrl").value || "").trim() || "https://api.openai.com/v1",
+        ai_model: ($("setAiModel").value || "").trim(),
         theme: theme,
       });
       const hook = ($("setWebhook").value || "").trim();
       if (hook) await api("/api/vault/set", { key: "notify.webhook", value: hook });
+      const aiKey = ($("setAiKey").value || "").trim();
+      if (aiKey) await api("/api/vault/set", { key: "ai.key", value: aiKey });
       await api("/api/autostart", { enabled: $("setAutostart").checked });
       applyTheme(theme);
       toast("设置已保存");
@@ -806,6 +864,8 @@
     showMsg("urlMsg", "已取消登录小窗口。", "err");
   };
   $("btnImportCurl").onclick = importCurl;
+  $("btnAiBuild").onclick = aiBuild;
+  $("btnImportLedger").onclick = importCloudLedger;
   $("btnSettings").onclick = openSettings;
   $("settingsModalClose").onclick = closeSettings;
   $("settingsModalCancel").onclick = closeSettings;

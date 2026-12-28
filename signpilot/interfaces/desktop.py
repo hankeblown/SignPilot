@@ -10,6 +10,7 @@ import threading
 import time
 import urllib.request
 
+from ..core.models import OK_STATUSES
 from ..infra import edge_win
 from ..infra.notify import send_desktop_popup
 from .http_api import ApiServer
@@ -18,6 +19,18 @@ from .tray import TrayIcon
 
 MUTEX_NAME = "SignPilot_SingleInstance_v2"
 SESSION_NAME = "session.json"
+
+
+def should_auto_exit(cfg: dict, res: dict) -> bool:
+    """「领完自动退出」判定：开启开关、没有待确认项、所有结果都是正常状态。"""
+    if not cfg or not cfg.get("auto_exit"):
+        return False
+    if not isinstance(res, dict) or res.get("needs_confirmation"):
+        return False
+    items = res.get("results") or []
+    if not items:
+        return False
+    return all(i.get("status") in OK_STATUSES for i in items)
 
 
 def hide_console_window():
@@ -138,6 +151,19 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
                     state["tray"].notify_balloon("SignPilot 需要授权确认", f"{names} 首次运行需确认，请打开控制台完成授权。")
                 except Exception:
                     pass
+        try:
+            cfg = runtime.settings.load()
+            if should_auto_exit(cfg, res):
+                delay = max(500, int(cfg.get("exit_delay_ms", 3000))) / 1000.0
+                runtime.runner.log(f"全部完成，{delay:.1f} 秒后自动退出")
+
+                def _auto_exit():
+                    time.sleep(delay)
+                    quit_all()
+
+                threading.Thread(target=_auto_exit, daemon=True).start()
+        except Exception:
+            pass
         return res
 
     def on_claim():

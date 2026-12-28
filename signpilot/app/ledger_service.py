@@ -77,6 +77,68 @@ class LedgerService:
             )
         return run_id
 
+    # ---------- 云端账本回传 ----------
+    def import_cloud_rows(self, rows: list) -> dict:
+        """导入云端账本（JSON 数组）：幂等去重、纳入本地哈希链、可被报告与热力图统计。"""
+        inserted = 0
+        skipped = 0
+        today_s = datetime.date.today().isoformat()
+        now_s = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        valid_status = {CLAIMED, ALREADY, FAILED, "READY", "DONE", "UNVERIFIED", SKIPPED}
+        sign_key = self._signing_key().encode("utf-8")
+        with self.storage.connect() as conn:
+            for raw in rows or []:
+                if not isinstance(raw, dict):
+                    continue
+                sid = str(raw.get("service_id") or "").strip()[:64]
+                if not sid:
+                    continue
+                status = str(raw.get("status") or "").strip().upper()
+                if status not in valid_status:
+                    continue
+                ts = str(raw.get("ts") or "").strip()[:19] or now_s
+                try:
+                    datetime.datetime.strptime(ts, "%Y-%m-%d %H:%M:%S")
+                    date_s = ts[:10]
+                except ValueError:
+                    ts = now_s
+                    date_s = today_s
+                action = str(raw.get("action") or "claim").strip()[:20]
+                name = str(raw.get("service_name") or sid).strip()[:120]
+                ar = int(raw.get("amount_real") or 0)
+                ae = int(raw.get("amount_estimated") or 0)
+                verified = bool(raw.get("verified"))
+                message = str(raw.get("message") or "")[:300]
+                err = str(raw.get("error_code") or "")[:60]
+                idem = hashlib.sha256(
+                    f"cloud|{sid}|{date_s}|{action}|{status}|{ar}|{ae}".encode("utf-8")
+                ).hexdigest()
+                if conn.execute("SELECT 1 FROM runs WHERE idempotency_key=?", (idem,)).fetchone():
+                    skipped += 1
+                    continue
+                run_id = "c" + uuid.uuid4().hex[:15]
+                row = conn.execute("SELECT value FROM meta WHERE key='receipt_head'").fetchone()
+                prev = row["value"] if row else GENESIS
+                payload = f"{prev}|{run_id}|{ts}|{sid}|{status}|{ar}|{ae}|{1 if verified else 0}"
+                receipt_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+                sig = hmac.new(sign_key, receipt_hash.encode("utf-8"), hashlib.sha256).hexdigest()
+                conn.execute(
+                    "INSERT INTO runs(id, ts, date, service_id, service_name, action, status, message, verified,"
+                    " amount_real, amount_estimated, error_code, detail, duration_ms, runner, idempotency_key,"
+                    " prev_hash, receipt_hash, signature) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        run_id, ts, date_s, sid, name, action, status, message, 1 if verified else 0,
+                        ar, ae, err, "imported from cloud", 0, "cloud", idem, prev, receipt_hash, sig,
+                    ),
+                )
+                conn.execute(
+                    "INSERT INTO meta(key, value) VALUES('receipt_head', ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    (receipt_hash,),
+                )
+                inserted += 1
+        return {"ok": True, "inserted": inserted, "skipped": skipped}
+
     # ---------- 校验哈希链 ----------
     def verify_chain(self) -> dict:
         with self.storage.connect() as conn:

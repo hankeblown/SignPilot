@@ -13,6 +13,9 @@ from ..infra.vault import redact
 
 WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
 
+_AI_PENDING = {}
+_AI_LOCK = threading.Lock()
+
 
 class ApiServer:
     def __init__(self, runtime, port: int = 0, on_open_window=None, on_shutdown=None):
@@ -265,6 +268,79 @@ class ApiServer:
                     except ValueError as exc:
                         return self._json(400, {"ok": False, "message": str(exc)})
                     return self._json(200, {"ok": True, "recipe_id": rid})
+                if path == "/api/ai/build":
+                    from ..app.ai_builder import generate_with_ai
+                    apply = bool(body.get("apply"))
+                    if apply:
+                        token = str(body.get("token") or "")
+                        with _AI_LOCK:
+                            sess = _AI_PENDING.pop(token, None)
+                        if not sess or sess["exp"] < time.time():
+                            return self._json(400, {"ok": False, "message": "AI 结果已过期（超过 10 分钟），请重新生成"})
+                        manifest, secrets_map = sess["manifest"], sess["secrets"]
+                        if secrets_map:
+                            rt.vault.set_many(secrets_map)
+                        saved = rt.registry.save_user(manifest)
+                        rt.ledger.audit("user", "capability.ai_build", saved.id, "ok", sess.get("source", "ai"))
+                        return self._json(200, {
+                            "ok": True, "recipe_id": saved.id, "warnings": ["已保存；首次领取需授权确认"],
+                            "lint": rt.registry.lint(saved),
+                        })
+                    cfg = rt.settings.load()
+                    try:
+                        api_key = rt.vault.get("ai.key", "")
+                    except Exception:
+                        api_key = ""
+                    api_key = api_key or os.environ.get("OPENAI_API_KEY", "") or os.environ.get("SIGNPILOT_SECRET_AI_KEY", "")
+                    base_url = str(body.get("base_url") or cfg.get("ai_base_url") or "https://api.openai.com/v1")
+                    model = str(body.get("model") or cfg.get("ai_model") or "")
+                    try:
+                        res = generate_with_ai(
+                            str(body.get("input") or body.get("curl") or ""),
+                            api_key=api_key, base_url=base_url, model=model,
+                            name=str(body.get("name") or ""), cid=str(body.get("id") or ""),
+                        )
+                    except ValueError as exc:
+                        return self._json(400, {"ok": False, "message": str(exc)})
+                    manifest = res["manifest"]
+                    secrets_map = res.get("secrets") or {}
+                    token = secrets.token_urlsafe(12)
+                    with _AI_LOCK:
+                        now_ts = time.time()
+                        for k in [k for k, v in _AI_PENDING.items() if v["exp"] < now_ts]:
+                            _AI_PENDING.pop(k, None)
+                        if len(_AI_PENDING) > 20:
+                            _AI_PENDING.clear()
+                        _AI_PENDING[token] = {
+                            "manifest": manifest, "secrets": secrets_map,
+                            "exp": now_ts + 600, "source": res.get("source", "ai"),
+                        }
+                    return self._json(200, {
+                        "ok": True, "token": token, "recipe_id": manifest["id"],
+                        "name": manifest.get("name"), "yaml": res["yaml"],
+                        "warnings": res.get("warnings", []), "source": res.get("source", "ai"),
+                        "secrets_count": len(secrets_map),
+                    })
+                if path == "/api/ledger/import":
+                    rows = body.get("rows")
+                    if rows is None:
+                        p = str(body.get("path") or "").strip()
+                        if not p:
+                            return self._json(400, {"ok": False, "message": "请提供云端账本 JSON 文件路径或 rows"})
+                        try:
+                            if os.path.getsize(p) > 5 * 1024 * 1024:
+                                return self._json(400, {"ok": False, "message": "文件过大（上限 5MB）"})
+                            with open(p, encoding="utf-8") as fh:
+                                data = json.load(fh)
+                        except Exception as exc:
+                            return self._json(400, {"ok": False, "message": f"读取失败：{str(exc)[:120]}"})
+                        rows = data.get("runs") if isinstance(data, dict) else data
+                    if not isinstance(rows, list):
+                        return self._json(400, {"ok": False, "message": "云端账本格式不正确"})
+                    res = rt.ledger.import_cloud_rows(rows)
+                    rt.ledger.audit("user", "ledger.import_cloud", str(body.get("path") or "api")[:120], "ok",
+                                    f"inserted={res['inserted']} skipped={res['skipped']}")
+                    return self._json(200, res)
                 if path == "/api/import/curl":
                     from ..app.import_service import build_manifest_from_curl
                     try:

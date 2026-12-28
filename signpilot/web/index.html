@@ -213,6 +213,18 @@
           </div>
           <div class="inline-msg" id="curlMsg"></div>
         </div>
+        <div class="divider advanced-only"></div>
+        <div class="form-section advanced-only">
+          <div class="section-title">AI 配方助手（可选，接入 OpenAI 兼容接口）</div>
+          <textarea class="input mono" id="aiInput" rows="2" placeholder="粘贴 cURL，或一句话描述：帮我生成某网站每日签到的能力配置…"></textarea>
+          <div class="form-row">
+            <input class="input" id="aiId" placeholder="能力 ID（可选）" />
+            <input class="input" id="aiName" placeholder="平台名称（可选）" />
+            <button class="btn" id="btnAiBuild">AI 生成配方</button>
+          </div>
+          <div class="inline-msg" id="aiMsg"></div>
+          <div id="aiResult"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -262,6 +274,7 @@
           <div class="section-title">系统</div>
           <label class="check-row"><input type="checkbox" id="setAutostart" /> 开机自动启动（后台托盘模式，静默不弹窗）</label>
           <label class="check-row advanced-only"><input type="checkbox" id="setAllowCode" /> 允许本地 command / python 能力（高风险，默认关闭）</label>
+          <label class="check-row advanced-only"><input type="checkbox" id="setAutoExit" /> 领完后自动退出（桌面模式，全部成功时倒计时退出）</label>
           <div class="form-row advanced-only">
             <select class="input" id="setTheme">
               <option value="light">浅色主题</option>
@@ -270,10 +283,24 @@
           </div>
         </div>
         <div class="form-section advanced-only">
+          <div class="section-title">AI 配方助手</div>
+          <div class="form-row">
+            <input class="input" id="setAiBaseUrl" placeholder="https://api.openai.com/v1" />
+            <input class="input" id="setAiModel" placeholder="模型名，如 gpt-4o-mini" />
+          </div>
+          <div class="form-row">
+            <input class="input" id="setAiKey" type="password" placeholder="API Key（留空表示不修改，存进加密保险箱 ai.key）" autocomplete="off" />
+          </div>
+        </div>
+        <div class="form-section advanced-only">
           <div class="section-title">云端与导出</div>
           <div class="form-row">
             <button class="btn" id="btnCloudPrepare">生成云端配置包（zip）</button>
             <button class="btn" id="btnExport">导出能力包（json）</button>
+          </div>
+          <div class="form-row">
+            <input class="input" id="setCloudLedgerPath" placeholder="云端账本 JSON 路径，如 cloud-ledger/latest.json" />
+            <button class="btn" id="btnImportLedger">导入云端账本</button>
           </div>
           <div class="hint" id="setExportMsg"></div>
         </div>
