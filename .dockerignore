@@ -1,0 +1,12 @@
+.git
+.github
+build
+dist
+*.spec
+__pycache__
+*.pyc
+.venv
+node_modules
+docs/assets
+cloud-ledger
+*.exe

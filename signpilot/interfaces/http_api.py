@@ -42,6 +42,16 @@ class ApiServer:
         return self.port
 
     def stop(self):
+        platform = getattr(self.runtime, "_demo_platform", None)
+        if platform is not None:
+            try:
+                platform.stop()
+            except Exception:
+                pass
+            try:
+                self.runtime._demo_platform = None
+            except Exception:
+                pass
         if self.httpd:
             try:
                 self.httpd.shutdown()
@@ -268,6 +278,21 @@ class ApiServer:
                     except ValueError as exc:
                         return self._json(400, {"ok": False, "message": str(exc)})
                     return self._json(200, {"ok": True, "recipe_id": rid})
+                if path == "/api/demo/run":
+                    from .demo import run_live_demo
+                    try:
+                        res = run_live_demo(rt)
+                    except Exception as exc:
+                        return self._json(500, {"ok": False, "message": f"演示失败：{str(exc)[:160]}"})
+                    rt.ledger.audit("user", "demo.run", "demo", "ok", "live demo")
+                    return self._json(200, res)
+                if path == "/api/security/demo":
+                    from ..app.security_demo import run_security_demo
+                    return self._json(200, run_security_demo(rt))
+                if path == "/api/ledger/pull":
+                    from ..app.sync_service import pull_cloud_ledger
+                    res = pull_cloud_ledger(rt, str(body.get("url") or ""))
+                    return self._json(200 if res.get("ok") else 400, res)
                 if path == "/api/ai/build":
                     from ..app.ai_builder import generate_with_ai
                     apply = bool(body.get("apply"))

@@ -21,6 +21,9 @@ DEFAULTS = {
     "exit_delay_ms": 3000,
     "ai_base_url": "https://api.openai.com/v1",
     "ai_model": "",
+    "points_per_yuan": 100,
+    "monthly_cost": 0,
+    "cloud_ledger_url": "",
 }
 
 

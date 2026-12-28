@@ -262,6 +262,14 @@ table.ledger .real { color: var(--brand-text); font-weight: 600; }
 .log-line.ok { color: var(--brand-text); }
 .log-line.error { color: var(--danger); }
 
+.onboard-steps { display: grid; gap: var(--sp-8); }
+.ob-step { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--sp-12); align-items: center; padding: var(--sp-12); border-radius: var(--radius-sm); background: var(--surface-2); }
+.ob-num { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font: 600 var(--text-caption) var(--font-sans); color: var(--brand-text); background: var(--brand-soft); }
+.ob-step.done .ob-num { background: var(--brand); color: #04301f; }
+.ob-main { min-width: 0; }
+.ob-title { font: 500 var(--text-body) var(--font-sans); }
+.ob-desc { color: var(--muted); font: 400 var(--text-caption) var(--font-sans); }
+
 .agent-list { display: grid; gap: var(--sp-8); }
 .agent-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--sp-12); align-items: center; padding: var(--sp-12); border-radius: var(--radius-sm); background: var(--surface-2); }
 .agent-main { min-width: 0; }

@@ -30,11 +30,16 @@ def _free_port() -> int:
 
 
 def _find_edge() -> str:
+    """优先 Edge，其次 Chrome（登录小窗口与 CDP 抓取两者都兼容）。"""
     pf = os.environ.get("PROGRAMFILES(x86)", r"C:\Program Files (x86)")
     pf2 = os.environ.get("PROGRAMFILES", r"C:\Program Files")
+    local = os.environ.get("LOCALAPPDATA", "")
     for p in (os.path.join(pf, "Microsoft", "Edge", "Application", "msedge.exe"),
               os.path.join(pf2, "Microsoft", "Edge", "Application", "msedge.exe"),
-              os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Edge", "Application", "msedge.exe")):
+              os.path.join(local, "Microsoft", "Edge", "Application", "msedge.exe"),
+              os.path.join(pf, "Google", "Chrome", "Application", "chrome.exe"),
+              os.path.join(pf2, "Google", "Chrome", "Application", "chrome.exe"),
+              os.path.join(local, "Google", "Chrome", "Application", "chrome.exe")):
         if p and os.path.isfile(p):
             return p
     return ""

@@ -55,6 +55,8 @@ def main() -> int:
         "--hidden-import", "signpilot.app.export_service",
         "--hidden-import", "signpilot.app.import_service",
         "--hidden-import", "signpilot.app.ai_builder",
+        "--hidden-import", "signpilot.app.security_demo",
+        "--hidden-import", "signpilot.app.sync_service",
         "--exclude-module", "tkinter",
         "--exclude-module", "PyQt5",
         "--exclude-module", "PySide6",

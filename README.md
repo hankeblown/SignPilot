@@ -7,7 +7,7 @@
   <a href="#"><img alt="Zero runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-10b981"></a>
   <a href="#-mcp-server"><img alt="MCP Native" src="https://img.shields.io/badge/MCP-native-0f172a"></a>
   <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/License-MIT-yellow"></a>
-  <a href="#-测试与质量"><img alt="Tests" src="https://img.shields.io/badge/tests-90%20passing-10b981"></a>
+  <a href="#-测试与质量"><img alt="Tests" src="https://img.shields.io/badge/tests-101%20passing-10b981"></a>
 </p>
 
 <p align="center">
@@ -32,6 +32,9 @@
 | 必须装 GUI 才能用 | **零第三方运行依赖**：MCP / CLI / Web 共用同一套领域引擎，Python 3.9+ 开箱即用 |
 
 ---
+
+<p align="center"><img src="docs/assets/demo.gif" alt="SignPilot 60 秒演示：双击 → 扫描本机 → 一键领取 → 高级模式账本" width="88%" /></p>
+<p align="center"><sub>演示动图：简单模式 → 扫描本机 → 高级模式账本与自愈 → 设置（定时 / 通知 / AI 配方助手 / 云端账本）</sub></p>
 
 ## 30 秒看效果
 
@@ -98,6 +101,11 @@ python -m signpilot demo --open
 | **云端账本回传** | Actions 输出 `cloud-ledger/latest.json` 快照 + artifact；桌面端 `import-ledger` / 设置里一键导入，幂等合并进本地账本与哈希链，热力图与价值报告可统计云端领取 |
 | **AI 配方助手** | 接入任意 OpenAI 兼容接口，根据 cURL 或一句话描述生成合规 manifest；强制 `runtime: http`、域名与密钥自动归一化、拒绝明文敏感头；未配置 AI 时自动降级本地 cURL 规则 |
 | **领完自动退出** | 桌面模式全部成功且无待确认项时倒计时自动退出；失败或有待授权项时保持运行 |
+| **试用演示 / 安全演示** | 控制台一键跑完 失败→自愈→领取→幂等→哈希链；高级设置一键验证 6 类恶意配方全部被拦截（不发真实请求） |
+| **首次引导与价值换算** | 3 步引导（扫描本机 → 添加平台/填密钥 → 一键领取并开定时）；积分换算人民币、订阅回本率；`expires_at` 到期提醒 |
+| **云端账本自动同步** | 桌面壳后台定时拉取 GitHub Raw 的 `cloud-ledger/latest.json` 并幂等合并；也可在设置里手动「拉取并合并」 |
+| **健康度与自愈统计** | 每平台成功率、自愈候选/应用次数与成功率，在高级模式平台卡片与价值报告展示 |
+| **脱敏诊断包** | `signpilot doctor --bundle` 生成 zip：系统信息、能力、账本校验、最近记录与审计，不含任何密钥明文 |
 | **网址自动检测** | 粘贴网址 → 读取该站 Cookie 或弹出独立登录小窗口扫码 → 分析页面/JS → 发现签到接口 → 生成带权限声明的候选 manifest |
 | **登录小窗口** | 独立 Edge profile + 官方 DevTools 协议读取 Cookie（含 HttpOnly），不碰个人浏览器，检测完成自动关闭 |
 | **能力沙箱** | 每个能力必须声明 `permissions.network.hosts`、`methods`、`secrets`、`side_effects`；越界即拒绝并写审计 |
@@ -199,6 +207,17 @@ SignPilot.exe desktop --no-window --autorun
 
 > 本地 CLI 也支持云端同款方式：`python -m signpilot --home .signpilot-cloud run --yes --json --ledger-out .signpilot-cloud/ledger-export.json`；设置环境变量 `SECRETS_JSON` 即可自动注入 `SIGNPILOT_SECRET_*`，`my_recipes/` 与 `--recipe-dir` 会被自动加载。
 
+### 发布与部署
+
+- **GitHub Releases**：推送 `v*` 标签（或手动触发 `Release` 工作流）会自动在 Windows 上跑测试、构建 `SignPilot.exe`、生成 `SHA256SUMS.txt` 并发布 Release；若仓库配置了 `PYPI_API_TOKEN`，还会自动发布 PyPI。本地可执行 `python scripts/build_exe.py` 构建。
+- **Docker（自托管 / 定时 / 云端替代）**：
+  ```bash
+  docker build -t signpilot .
+  docker run --rm -e SECRETS_JSON="$SECRETS_JSON" -v "$PWD/my_recipes:/recipes:ro" signpilot --recipe-dir /recipes run --yes --json
+  ```
+- **PR 配方检查**：涉及 `my_recipes/`、`examples/` 或校验逻辑的 PR 会自动运行示例校验与变更配方 lint。
+- **诊断**：遇到问题运行 `signpilot doctor --bundle`，把生成的脱敏 zip 附在 Issue 里即可。
+
 ### 接入 AI 助手（MCP）
 
 Claude Desktop / Trae / Cursor / 其他 MCP 客户端配置示例：
@@ -249,6 +268,7 @@ Claude Desktop / Trae / Cursor / 其他 MCP 客户端配置示例：
 | `signpilot run --yes --ledger-out <file>` | 领取并把本次结果导出为云端账本 JSON |
 | `signpilot import-ledger <file-or-url>` | 导入云端账本，幂等合并进本地账本与哈希链 |
 | `signpilot doctor` | 自检：能力、保险箱、账本与设置 |
+| `signpilot doctor --bundle` | 生成脱敏诊断包 zip（可附 `--out <path>`） |
 
 所有 `run` / `status` / `report` / `ledger` 命令都支持 `--json`，方便脚本与 Agent 消费。
 
@@ -440,13 +460,14 @@ signpilot-v2/
 │   ├── runtime.py            # 依赖装配
 │   ├── settings.py
 │   └── yamlutil.py           # 零依赖 YAML 子集解析/序列化
-├── tests/                    # 90 个离线测试
+├── tests/                    # 101 个离线测试
 ├── examples/capabilities/    # 能力示例
 ├── my_recipes/               # 云端共享配方目录（上传到 GitHub 后由 Actions 执行）
 ├── cloud-ledger/             # 云端账本快照（Actions 自动提交，桌面端可导入合并）
-├── docs/                     # 架构、规范、快速开始、路线图、界面方案、截图与 SVG 资产
-├── scripts/                  # build_exe.py / exe_entry.py / check_examples.py
-├── .github/workflows/        # ci.yml（多平台测试）+ daily.yml（云端每日领取 + 失败 Issue）
+├── docs/                     # 架构、规范、快速开始、路线图、界面方案、截图与 SVG/GIF 资产
+├── scripts/                  # build_exe.py / exe_entry.py / check_examples.py / make_demo_gif.py
+├── Dockerfile                # 容器化运行 CLI / 定时 / 云端任务
+├── .github/workflows/        # ci.yml（多平台测试）+ daily.yml（云端领取）+ release.yml（自动发布）+ recipes.yml（PR 配方检查）
 ├── pyproject.toml
 ├── LICENSE
 └── README.md
@@ -457,7 +478,7 @@ signpilot-v2/
 ## 测试与质量
 
 ```bash
-python -m unittest discover -s tests -v     # 90 个测试，全离线
+python -m unittest discover -s tests -v     # 101 个测试，全离线
 python scripts/check_examples.py            # 校验示例能力与安全 lint
 ```
 
@@ -470,6 +491,7 @@ python scripts/check_examples.py            # 校验示例能力与安全 lint
 - **桌面与平台接入**：调度器多时间点/补跑/防重复；开机自启命令与安全探测；网址自动检测（JS bundle 发现接口、生成 manifest、保存 Cookie 入保险箱）；云端配置包 zip 与导出；新 API 端点（URL 检测、cURL 导入、自启、导出、窗口打开）。
 - **扫描与云端**：本机 AI 工具/扩展扫描（虚拟目录与扩展名）；`/api/agents/scan` 与只读 `/api/agents/check`；云端配置包 → `my_recipes/` 往返 + 环境变量密钥；`SECRETS_JSON` 注入；`daily.yml` 工作流校验。
 - **AI 助手与回传**：AI 配方生成（模拟 OpenAI 接口、明文敏感头拒绝、runtime 强制 http、cURL 密钥映射、预览/应用一次性 token）；领完自动退出判定；云端账本导入幂等与哈希链校验；`--ledger-out` 导出；`/api/ledger/import`。
+- **演示、安全与加固**：试用演示全链路与安全演示 6 类拦截；价值换算/回本率/到期天数；云端账本自动拉取幂等；`doctor --bundle` 脱敏校验；加密 KAT（PBKDF2 + HMAC-SHA256 keystream + Encrypt-then-MAC）与篡改/错误口令向量；curl / manifest 模糊测试；录制回放契约测试（ReplayServer）。
 - **接口**：MCP 握手 / 工具列表 / 工具调用 / stdio 子进程；本地 API 的令牌、Host、Origin 校验，领取确认流、自愈接口、授权撤销、设置更新；CLI Demo 与 `--json`。
 - **兼容性**：Windows 使用 DPAPI、其他平台使用 HMAC 回退；CI 在 Ubuntu 与 Windows、Python 3.9 / 3.12 上运行。
 
@@ -504,6 +526,13 @@ python scripts/check_examples.py            # 校验示例能力与安全 lint
 - [x] AI 配方助手（OpenAI 兼容接口，安全归一化）
 - [x] 领完自动退出（桌面模式倒计时）
 - [x] 云端账本回传（daily.yml 快照 + import-ledger 幂等合并）
+- [x] 60 秒演示动图 + 控制台「试用演示」+ 安全演示 + 首次 3 步引导
+- [x] 价值换算 / 回本率 / 到期提醒 / 健康度与自愈统计
+- [x] 云端账本自动同步（桌面后台定时拉取）
+- [x] Release 自动构建（exe + SHA256SUMS + GitHub Release）与 Dockerfile
+- [x] 脱敏诊断包 `doctor --bundle`、加密 KAT、模糊测试、契约回放
+- [ ] 真实平台适配器扩展（需真实账号调研；已提供回放契约测试框架与健康度指标）
+- [ ] exe 代码签名（需代码签名证书）与 Ed25519 签名配方市场
 - [ ] 云端 Runner + 端到端加密同步（信封加密、冲突合并）
 - [ ] 浏览器登录小窗口捕获接入自愈编译器
 - [ ] 能力签名（Ed25519）与信任分级市场

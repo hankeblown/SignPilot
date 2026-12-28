@@ -77,6 +77,18 @@ class Runtime:
                 d["last_verified"] = False
                 d["last_run_at"] = ""
                 d["last_error_code"] = ""
+            raw = getattr(cap, "raw", None) if isinstance(getattr(cap, "raw", None), dict) else {}
+            expires = str(raw.get("expires_at") or "").strip()
+            d["expires_at"] = expires
+            d["redeem_note"] = str(raw.get("redeem_note") or "")
+            days_left = None
+            if expires:
+                try:
+                    from datetime import date
+                    days_left = (date.fromisoformat(expires[:10]) - date.today()).days
+                except Exception:
+                    days_left = None
+            d["days_left"] = days_left
             out.append(d)
         out.sort(key=lambda x: (not x["enabled"], x["runtime"] == "python", x["id"]))
         return out

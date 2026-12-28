@@ -110,12 +110,14 @@
     $("streak").textContent = (rep.streak_days || 0) + " 天";
     $("rate").textContent = (rep.success_rate != null ? rep.success_rate : "—") + "%";
     $("estimated").textContent = rep.total_estimated || 0;
+    $("todaySub").textContent = "只统计已核验的到账" + (rep.period_value_yuan ? " · 近 30 天捕获 ≈ ¥" + rep.period_value_yuan : "");
 
+    renderOnboard();
     renderServices(d.services || []);
     renderRecent();
     renderLedger();
     renderHeatmap(d.heatmap || []);
-    renderBars(d.daily || []);
+    renderBars(d.daily || [], rep);
     renderConsents(d.consents || []);
     renderAudits(d.audits || []);
     renderLogs(d.logs || []);
@@ -125,6 +127,9 @@
   // ---------------- 平台 ----------------
   function renderServices(svcs) {
     const box = $("serviceList");
+    const healthMap = {};
+    const bySvc = (state.data && state.data.stats && state.data.stats.by_service) || [];
+    bySvc.forEach((b) => { healthMap[b.service_id] = b; });
     $("svcCount").textContent = svcs.length ? svcs.length + " 个" : "";
     if (!svcs.length) {
       box.innerHTML = '<div class="empty">还没有平台。点击「添加平台」开始，或运行 signpilot demo 体验。</div>';
@@ -144,14 +149,22 @@
         isBuiltin ? '<span class="tag brand simple-only">免设置</span>' : "",
         s.risk === "high" ? '<span class="tag warn">高风险</span>' : "",
         missing.length ? '<span class="tag warn">缺少登录信息</span>' : "",
+        (s.days_left != null && s.days_left <= 14) ? '<span class="tag warn">' + (s.days_left <= 0 ? "已到期" : s.days_left + " 天后到期") + "</span>" : "",
         '<span class="tag advanced-only">' + esc(TRUST_LABEL[s.trust] || s.trust) + "</span>",
         '<span class="tag advanced-only">' + esc(RISK_LABEL[s.risk] || s.risk) + "</span>",
       ].join("");
       const msg = missing.length
         ? "填入登录信息后即可领取"
         : (simple ? friendlyMsg({ status: st, message: s.last_message, error_code: s.last_error_code }) : (s.last_message || s.description || "还没运行过"));
-      const meta = '<div class="svc-meta advanced-only">' + esc(s.id) + " · " + esc(isBuiltin ? "内置适配器" : s.runtime) + " · " +
-        esc((s.hosts || []).join(", ") || "本机登录态") + "</div>";
+      const h = healthMap[s.id];
+      const metaParts = [
+        esc(s.id), esc(isBuiltin ? "内置适配器" : s.runtime),
+        esc((s.hosts || []).join(", ") || "本机登录态"),
+      ];
+      if (h) metaParts.push("成功率 " + esc(h.success_rate) + "%");
+      if (s.expires_at) metaParts.push("到期 " + esc(s.expires_at));
+      if (s.redeem_note) metaParts.push(esc(s.redeem_note));
+      const meta = '<div class="svc-meta advanced-only">' + metaParts.join(" · ") + "</div>";
       const actions = missing.length
         ? '<button class="btn btn-sm btn-primary" data-act="vault" data-id="' + esc(s.id) + '">填入密钥</button>'
         : [
@@ -248,8 +261,16 @@
     $("heatMeta").textContent = cells.filter((c) => c.count > 0).length + " / " + cells.length + " 天活跃";
   }
 
-  function renderBars(daily) {
+  function renderBars(daily, stats) {
     const box = $("dailyBars");
+    const rep = stats || {};
+    const parts = ["近 14 天真实到账"];
+    if (rep.period_value_yuan) parts.push("≈ ¥" + rep.period_value_yuan);
+    if (rep.payback_rate != null) parts.push("回本 " + rep.payback_rate + "%");
+    if (rep.heal && (rep.heal.candidates || rep.heal.applied)) {
+      parts.push("自愈 " + rep.heal.applied + "/" + rep.heal.candidates + "（" + rep.heal.success_rate + "%）");
+    }
+    $("valueMeta").textContent = parts.join(" · ");
     const max = Math.max(1, ...daily.map((d) => d.real || 0));
     box.innerHTML = daily.map((d, i) => {
       const h = d.real ? Math.max(4, Math.round((d.real / max) * 100)) : 0;
@@ -324,6 +345,89 @@
     $("mcpSnippet").textContent = JSON.stringify(cfg, null, 2);
     $("cliSnippet").textContent = "signpilot demo --open\nsignpilot run --dry-run\nsignpilot run --yes\nsignpilot heal <id> --apply\nsignpilot export --cloud\nsignpilot ledger --verify";
     $("devMeta").textContent = "数据目录：" + home + " · 版本 v" + (d.version || "2.1") + " · MCP: signpilot mcp";
+  }
+
+  // ---------------- 首次引导 / 演示 / 安全演示 ----------------
+  function obGet(k) { try { return localStorage.getItem(k) === "1"; } catch (_) { return false; } }
+  function obSet(k) { try { localStorage.setItem(k, "1"); } catch (_) {} }
+
+  function renderOnboard() {
+    const card = $("onboard");
+    if (!card) return;
+    let hidden = false;
+    try { hidden = localStorage.getItem("sp-onboarded") === "1"; } catch (_) {}
+    card.style.display = hidden ? "none" : "";
+    [1, 2, 3].forEach((n) => {
+      const el = card.querySelector('[data-step="' + n + '"]');
+      if (el) el.classList.toggle("done", obGet("sp-ob" + n));
+    });
+  }
+
+  function closeOnboard() {
+    obSet("sp-onboarded");
+    renderOnboard();
+  }
+
+  async function runDemo() {
+    if (state.busy) return;
+    setBusy(true);
+    toast("正在运行演示：失败 → 自愈 → 领取 → 幂等 → 账本…");
+    try {
+      const r = await api("/api/demo/run", {});
+      if (!r.ok) { toast(r.message || "演示失败", true); return; }
+      const html = (r.steps || []).map((step) => {
+        let inner = "";
+        if (step.results) {
+          inner = step.results.map((it) => {
+            const okCls = OK_STATUS.includes(it.status) ? "ok" : (it.status === "FAILED" ? "err" : "");
+            const amt = it.amount_real ? " · 真实 +" + esc(it.amount_real) : (it.amount_estimated ? " · 估算 " + esc(it.amount_estimated) : "");
+            return '<div class="hint"><span class="chip ' + okCls + '">' + esc(ST[it.status] || it.status) + "</span> " +
+              esc(it.name || it.service_id) + "：" + esc(it.message || "") + amt + "</div>";
+          }).join("");
+        } else if (step.chain) {
+          inner = '<div class="hint">今日真实到账 +' + esc(step.today_real || 0) + " · 累计 +" + esc(step.total_real || 0) +
+            " · 哈希链：" + (step.chain.ok ? "通过" : "异常") + "（" + esc(step.chain.count || 0) + " 条回执）</div>";
+        } else {
+          inner = '<div class="hint">' + esc(step.message || "") + "</div>";
+        }
+        return '<div class="scope"><div class="scope-title">' + esc(step.title) + "</div>" + inner + "</div>";
+      }).join("");
+      openFormModal("试用演示完成", r.summary || "", html, "知道了", async () => closeModal());
+      await refresh();
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      setBusy(false);
+      await refresh();
+    }
+  }
+
+  async function runSecurityDemo() {
+    try {
+      const r = await api("/api/security/demo", {});
+      const checks = r.checks || [];
+      const html = checks.map((c) => (
+        '<div class="scope"><div class="scope-title"><span class="chip ' + (c.blocked ? "ok" : "err") + '">' +
+        (c.blocked ? "已拦截" : "未拦截") + "</span>" + esc(c.name) + "</div>" +
+        '<div class="hint">' + esc(c.reason || "") + "</div></div>"
+      )).join("");
+      openFormModal("安全演示：恶意配方拦截", r.ok ? "全部恶意场景均被策略引擎拦截（未发送任何真实请求）。" : "存在未拦截项，请检查策略配置。", html, "知道了", async () => closeModal());
+    } catch (e) {
+      showMsg("setMsg", e.message, "err");
+    }
+  }
+
+  async function pullCloudLedger() {
+    const url = ($("setCloudLedgerUrl").value || "").trim();
+    showMsg("setExportMsg", "正在拉取云端账本…", "ok");
+    try {
+      const r = await api("/api/ledger/pull", { url });
+      if (!r.ok) return showMsg("setExportMsg", r.message || "拉取失败", "err");
+      showMsg("setExportMsg", "云端账本已合并：新增 " + r.inserted + " 条，跳过重复 " + r.skipped + " 条", "ok");
+      await refresh();
+    } catch (e) {
+      showMsg("setExportMsg", e.message, "err");
+    }
   }
 
   // ---------------- 弹窗基础 ----------------
@@ -777,6 +881,9 @@
     $("setAiBaseUrl").value = cfg.ai_base_url || "https://api.openai.com/v1";
     $("setAiModel").value = cfg.ai_model || "";
     $("setAiKey").value = "";
+    $("setPointsPerYuan").value = cfg.points_per_yuan != null ? cfg.points_per_yuan : 100;
+    $("setMonthlyCost").value = cfg.monthly_cost != null ? cfg.monthly_cost : 0;
+    $("setCloudLedgerUrl").value = cfg.cloud_ledger_url || "";
     $("setCloudLedgerPath").value = "";
     $("setSchedNext").textContent = (d.schedule_next && d.schedule_next.next_text) ? "下次执行：" + d.schedule_next.next_text : "定时当前未开启";
     showMsg("setMsg", "", "");
@@ -804,6 +911,9 @@
         auto_exit: $("setAutoExit").checked,
         ai_base_url: ($("setAiBaseUrl").value || "").trim() || "https://api.openai.com/v1",
         ai_model: ($("setAiModel").value || "").trim(),
+        points_per_yuan: parseFloat($("setPointsPerYuan").value) || 100,
+        monthly_cost: parseFloat($("setMonthlyCost").value) || 0,
+        cloud_ledger_url: ($("setCloudLedgerUrl").value || "").trim(),
         theme: theme,
       });
       const hook = ($("setWebhook").value || "").trim();
@@ -847,6 +957,13 @@
   $("modeSimple").onclick = () => setMode("simple", true);
   $("modeAdvanced").onclick = () => setMode("advanced", true);
   $("btnClaimAll").onclick = () => claim(null);
+  $("btnDemo").onclick = runDemo;
+  $("btnSecurityDemo").onclick = runSecurityDemo;
+  $("btnPullLedger").onclick = pullCloudLedger;
+  $("btnOnboardClose").onclick = closeOnboard;
+  $("ob1").onclick = () => { obSet("sp-ob1"); renderOnboard(); openAgentModal(); };
+  $("ob2").onclick = () => { obSet("sp-ob2"); renderOnboard(); openAddModal(); };
+  $("ob3").onclick = () => { obSet("sp-ob3"); renderOnboard(); claim(null); };
   $("btnScanAgents").onclick = openAgentModal;
   $("agentModalClose").onclick = closeAgentModal;
   $("agentModalOk").onclick = closeAgentModal;
@@ -904,6 +1021,9 @@
     if (qt === "dark" || qt === "light") savedTheme = qt;
     const qm = q.get("mode");
     if (qm === "advanced" || qm === "simple") savedMode = qm;
+    if (q.get("onboard") === "0") {
+      try { localStorage.setItem("sp-onboarded", "1"); } catch (_) {}
+    }
     const modal = q.get("modal");
     if (modal === "add") openAddModal();
     else if (modal === "settings") openSettings();

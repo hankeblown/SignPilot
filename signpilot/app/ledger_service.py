@@ -243,6 +243,42 @@ class LedgerService:
         total_decided = success_count + failure_count
         success_rate = round(100.0 * success_count / total_decided, 1) if total_decided else 100.0
 
+        # 每个平台的成功率（健康度）
+        claim_by = {}
+        for r in claim_rows:
+            stat = claim_by.setdefault(r["service_id"], [0, 0])
+            if r["status"] in (CLAIMED, ALREADY):
+                stat[0] += 1
+            elif r["status"] == FAILED:
+                stat[1] += 1
+        for b in by.values():
+            s_cnt, f_cnt = claim_by.get(b["service_id"], [0, 0])
+            b["success_rate"] = round(100.0 * s_cnt / (s_cnt + f_cnt), 1) if (s_cnt + f_cnt) else 100.0
+
+        # 自愈统计（来自审计日志）
+        with self.storage.connect() as conn:
+            heal_rows = [dict(r) for r in conn.execute(
+                "SELECT action FROM audits WHERE action IN ('heal.candidate','heal.apply')"
+            ).fetchall()]
+        heal_candidates = sum(1 for a in heal_rows if a["action"] == "heal.candidate")
+        heal_applied = sum(1 for a in heal_rows if a["action"] == "heal.apply")
+        heal_base = max(heal_candidates, heal_applied)
+        heal_success_rate = round(100.0 * heal_applied / heal_base, 1) if heal_base else 100.0
+
+        # 价值换算（积分 → 人民币）
+        try:
+            ppy = float(self.settings.get("points_per_yuan", 100) or 100)
+        except Exception:
+            ppy = 100.0
+        try:
+            monthly_cost = float(self.settings.get("monthly_cost", 0) or 0)
+        except Exception:
+            monthly_cost = 0.0
+        period_real = real_of(period_rows)
+        period_value_yuan = round(period_real / ppy, 2) if ppy > 0 else 0.0
+        today_value_yuan = round(real_of(today_rows) / ppy, 2) if ppy > 0 else 0.0
+        payback_rate = round(100.0 * period_value_yuan / monthly_cost, 1) if monthly_cost > 0 else None
+
         daily = []
         for i in range(min(days, 14)):
             d = (today - datetime.timedelta(days=i)).isoformat()
@@ -255,8 +291,15 @@ class LedgerService:
             "days": days,
             "today_real": real_of(today_rows),
             "today_estimated": est_of(today_rows),
-            "period_real": real_of(period_rows),
+            "period_real": period_real,
             "period_estimated": est_of(period_rows),
+            "today_value_yuan": today_value_yuan,
+            "period_value_yuan": period_value_yuan,
+            "payback_rate": payback_rate,
+            "heal": {
+                "candidates": heal_candidates, "applied": heal_applied,
+                "success_rate": heal_success_rate,
+            },
             "total_real": real_of(valid),
             "total_estimated": est_of(valid),
             "success_count": success_count,

@@ -76,6 +76,68 @@ def cmd_init(args):
     return 0
 
 
+def _build_doctor_bundle(rt, out_path: str = "") -> dict:
+    """生成脱敏诊断包（zip）：系统信息、能力列表、账本校验、最近记录与审计，不含任何密钥明文。"""
+    import platform
+    import zipfile
+    from ..infra.vault import redact
+
+    out_path = (out_path or "").strip()
+    if out_path:
+        path = os.path.abspath(out_path)
+        out_dir = os.path.dirname(path)
+    else:
+        out_dir = os.path.join(rt.home, "exports")
+        path = os.path.join(out_dir, "SignPilot诊断包.zip")
+    os.makedirs(out_dir, exist_ok=True)
+
+    caps = []
+    for c in rt.registry.list():
+        caps.append({
+            "id": c.id, "name": c.name, "runtime": c.runtime, "trust": c.trust,
+            "risk": c.risk, "enabled": c.enabled, "hosts": c.hosts, "secrets": c.secrets,
+        })
+    cfg = rt.settings.load()
+    safe_cfg = {k: v for k, v in cfg.items() if not any(x in k.lower() for x in ("webhook", "key", "token", "secret"))}
+    rep = rt.ledger.report(30)
+    runs = []
+    for r in rt.ledger.recent(50):
+        item = {k: r.get(k) for k in (
+            "ts", "service_id", "service_name", "action", "status", "amount_real",
+            "amount_estimated", "verified", "error_code", "runner",
+        )}
+        item["message"] = redact(r.get("message") or "", rt.vault)
+        runs.append(item)
+    audits = []
+    for a in rt.ledger.audits(50):
+        item = dict(a)
+        item["detail"] = redact(item.get("detail") or "", rt.vault)
+        audits.append(item)
+    info = {
+        "version": __version__,
+        "python": sys.version.split()[0],
+        "platform": platform.platform(),
+        "home": rt.home,
+        "vault_status": rt.vault.status(),
+        "registry_errors": rt.registry.errors(),
+        "capabilities": caps,
+        "settings": safe_cfg,
+        "chain": rep.get("chain"),
+        "today_real": rep.get("today_real"),
+        "total_real": rep.get("total_real"),
+        "recent_runs": runs,
+        "recent_audits": audits,
+    }
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("diagnostics.json", json.dumps(info, ensure_ascii=False, indent=2))
+        zf.writestr(
+            "README.txt",
+            "SignPilot 脱敏诊断包：包含系统信息、能力清单、保险箱 key 状态（仅是否配置，不含值）、"
+            "账本哈希链校验、最近运行记录与审计。所有文本已脱敏，不含任何密钥明文。",
+        )
+    return {"ok": True, "path": path, "size": os.path.getsize(path)}
+
+
 def cmd_doctor(args):
     rt = _rt(args)
     caps = rt.registry.list()
@@ -88,6 +150,13 @@ def cmd_doctor(args):
     print(f"vault keys: {len(rt.vault.status())} 个")
     print(f"ledger receipts: {report['chain']['count']} 条，哈希链：{'通过' if report['chain']['ok'] else '异常'}")
     print(f"settings: {json.dumps(rt.settings.load(), ensure_ascii=False)}")
+    if getattr(args, "bundle", False):
+        try:
+            res = _build_doctor_bundle(rt, getattr(args, "out", "") or "")
+            print(f"诊断包已生成：{res['path']}（{res['size']} 字节，已脱敏）")
+        except Exception as exc:
+            print(f"诊断包生成失败：{exc}", file=sys.stderr)
+            return 1
     return 0
 
 
@@ -462,7 +531,9 @@ def build_parser():
     sub = p.add_subparsers(dest="cmd")
 
     sub.add_parser("init", help="初始化数据目录")
-    sub.add_parser("doctor", help="自检：能力、保险箱、账本与设置")
+    s = sub.add_parser("doctor", help="自检：能力、保险箱、账本与设置；--bundle 生成脱敏诊断包")
+    s.add_argument("--bundle", action="store_true", help="生成脱敏诊断包（zip）")
+    s.add_argument("--out", default="", help="诊断包输出路径（默认 ~/.signpilot/exports/SignPilot诊断包.zip）")
 
     cap = sub.add_parser("capability", help="能力管理：list/show/validate/lint/add/remove")
     csub = cap.add_subparsers(dest="cap_cmd")

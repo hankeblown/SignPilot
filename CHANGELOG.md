@@ -1,5 +1,29 @@
 # Changelog
 
+## [2.3.0] - 2026-12-28
+
+### 让差异化可被 60 秒看见（P0）
+- **演示动图**：`docs/assets/demo.gif`（由 `scripts/make_demo_gif.py` 从真实界面截图生成）置顶 README。
+- **控制台「试用演示」**：一键在运行中的实例里跑完 失败 → 自愈 → 领取 → 幂等 → 哈希链校验（`POST /api/demo/run`），无需碰命令行。
+- **安全演示**：高级设置里一键验证策略引擎拦截 6 类恶意场景（越权密钥、未声明域名外发、明文 Cookie、明文 Bearer、command 能力、SSRF），不发送任何真实请求（`POST /api/security/demo`）。
+- **Release 自动化**：`.github/workflows/release.yml`（推送 `v*` 标签自动跑测试、构建 exe、生成 `SHA256SUMS.txt`、发布 GitHub Release；配置 `PYPI_API_TOKEN` 后自动发布 PyPI）。
+
+### 留存闭环（P1）
+- **首次引导 3 步**：扫描本机 → 添加平台/填入登录信息 → 一键领取并开定时（首次打开显示，可关闭并记忆）。
+- **价值换算与回本率**：设置「每 ¥1 对应积分」「每月订阅成本」；简单模式显示近 30 天捕获 ≈ ¥X，高级模式价值报告显示回本率。
+- **到期提醒**：能力 manifest 支持可选 `expires_at` / `redeem_note`，14 天内到期在平台卡片显示「N 天后到期」。
+- **云端账本自动同步**：设置云端账本地址（GitHub Raw URL 或本地路径），桌面壳后台定时拉取并幂等合并；设置里可手动「拉取并合并」（`POST /api/ledger/pull`）。
+- **健康度与自愈统计**：报告新增每平台成功率、自愈候选/应用次数与成功率，高级模式平台卡片与价值报告展示。
+- **录制回放契约测试**：`tests/test_p0p1p2.py` 的 ReplayServer 模式，用录制响应验证 manifest 断言与核验链路。
+
+### 工程与生态（P2）
+- **跨平台增强**：登录小窗口与桌面独立窗口在 Edge 不可用时自动回退 Chrome；托盘/通知在非 Windows 平台安全跳过。
+- **`signpilot doctor --bundle`**：生成脱敏诊断包 zip（系统信息、能力、账本校验、最近记录与审计，不含密钥明文）。
+- **Dockerfile / .dockerignore**：容器内运行 CLI / 定时 / 云端任务。
+- **PR 配方检查**：`.github/workflows/recipes.yml` 对变更的 YAML 配方自动 lint。
+- **测试与加固**：加密 KAT（PBKDF2 + HMAC-SHA256 keystream / Encrypt-then-MAC）与篡改/错误口令向量；curl / manifest 模糊测试；诊断包脱敏校验；总计 101 个离线测试。
+- 说明：exe 代码签名需要你的代码签名证书（工作流已预留发布入口，未内置证书）；真实平台适配器需基于真实账号与接口调研，本轮提供契约回放框架与健康度指标。
+
 ## [2.2.0] - 2026-12-28
 
 ### 补齐最后三项能力（AI 配方助手 / 领完自动退出 / 云端账本回传）

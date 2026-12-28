@@ -1,0 +1,40 @@
+name: Recipe Check
+
+# PR 涉及配方 / 示例 / 校验逻辑时自动运行：示例校验 + 变更的 YAML 配方逐个 lint。
+on:
+  pull_request:
+    paths:
+      - "my_recipes/**"
+      - "examples/**"
+      - "signpilot/core/**"
+      - "signpilot/infra/curl_import.py"
+      - "scripts/check_examples.py"
+
+jobs:
+  recipes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate bundled examples
+        run: python scripts/check_examples.py
+
+      - name: Lint changed recipes
+        run: |
+          base="${{ github.base_ref }}"
+          git fetch origin "$base" --depth=1 || true
+          files=$(git diff --name-only "origin/$base...HEAD" -- 'my_recipes/*.yaml' 'examples/**/*.yaml' || true)
+          if [ -z "$files" ]; then
+            echo "没有变更的 YAML 配方"
+            exit 0
+          fi
+          for f in $files; do
+            echo "== lint $f =="
+            python -m signpilot capability lint "$f"
+          done

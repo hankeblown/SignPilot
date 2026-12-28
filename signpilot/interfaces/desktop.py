@@ -95,14 +95,47 @@ def wake_existing(runtime, timeout: float = 6.0) -> bool:
 
 
 def _find_edge() -> str:
+    """优先系统 Edge，其次 Chrome（--app 独立窗口与 CDP 两者都支持）。"""
     pf = os.environ.get("PROGRAMFILES(x86)", r"C:\Program Files (x86)")
     pf2 = os.environ.get("PROGRAMFILES", r"C:\Program Files")
-    for p in (os.path.join(pf, "Microsoft", "Edge", "Application", "msedge.exe"),
-              os.path.join(pf2, "Microsoft", "Edge", "Application", "msedge.exe"),
-              os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Edge", "Application", "msedge.exe")):
+    local = os.environ.get("LOCALAPPDATA", "")
+    candidates = [
+        os.path.join(pf, "Microsoft", "Edge", "Application", "msedge.exe"),
+        os.path.join(pf2, "Microsoft", "Edge", "Application", "msedge.exe"),
+        os.path.join(local, "Microsoft", "Edge", "Application", "msedge.exe"),
+        os.path.join(pf, "Google", "Chrome", "Application", "chrome.exe"),
+        os.path.join(pf2, "Google", "Chrome", "Application", "chrome.exe"),
+        os.path.join(local, "Google", "Chrome", "Application", "chrome.exe"),
+    ]
+    for p in candidates:
         if p and os.path.isfile(p):
             return p
     return ""
+
+
+def _cloud_ledger_loop(runtime, stop_event, interval_sec: float = 6 * 3600):
+    """桌面壳后台：按配置定时拉取云端账本（GitHub Raw 或本地路径）并幂等合并。"""
+    if stop_event.wait(5.0):
+        return
+    while not stop_event.is_set():
+        try:
+            cfg = runtime.settings.load()
+            url = str(cfg.get("cloud_ledger_url") or "").strip()
+            if url:
+                from ..app.sync_service import pull_cloud_ledger
+                res = pull_cloud_ledger(runtime, url)
+                if res.get("ok"):
+                    if res.get("inserted"):
+                        runtime.runner.log(f"云端账本同步：新增 {res['inserted']} 条，跳过 {res['skipped']} 条")
+                else:
+                    runtime.runner.log(f"云端账本同步失败：{res.get('message', '')}", "warn")
+        except Exception as exc:
+            runtime.runner.log(f"云端账本同步失败：{str(exc)[:120]}", "warn")
+        waited = 0.0
+        while waited < interval_sec and not stop_event.is_set():
+            if stop_event.wait(min(5.0, interval_sec - waited)):
+                return
+            waited += 5.0
 
 
 def run_desktop(runtime, background: bool = False, open_window: bool = True,
@@ -113,7 +146,8 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
             wake_existing(runtime)
         return 0
 
-    state = {"exit": False, "window": None, "tray": None, "scheduler": None, "srv": None}
+    state = {"exit": False, "window": None, "tray": None, "scheduler": None, "srv": None,
+             "sync_stop": threading.Event()}
     lock = threading.Lock()
     win_lock = threading.Lock()
     profile = os.path.join(runtime.home, "edge-profile")
@@ -174,6 +208,10 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
             if state["exit"]:
                 return
             state["exit"] = True
+        try:
+            state["sync_stop"].set()
+        except Exception:
+            pass
         try:
             if os.path.isfile(_session_path(runtime)):
                 os.remove(_session_path(runtime))
@@ -240,6 +278,9 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
     )
     state["scheduler"] = scheduler
     scheduler.start()
+
+    threading.Thread(target=_cloud_ledger_loop, args=(runtime, state["sync_stop"]), daemon=True,
+                     name="SignPilotCloudLedger").start()
 
     if open_window and not background:
         try:

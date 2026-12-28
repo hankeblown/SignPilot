@@ -59,6 +59,33 @@
       </div>
     </section>
 
+    <section class="card onboard simple-only" id="onboard" style="display:none;">
+      <div class="card-head">
+        <div>
+          <h2>3 步开始使用</h2>
+          <p class="card-desc">跟着做一次，之后可以完全交给后台自动运行。</p>
+        </div>
+        <button class="link-btn" id="btnOnboardClose">不再显示</button>
+      </div>
+      <div class="onboard-steps">
+        <div class="ob-step" data-step="1">
+          <div class="ob-num">1</div>
+          <div class="ob-main"><div class="ob-title">扫描本机 AI 工具</div><div class="ob-desc">识别已装的 WorkBuddy / Trae / Qoder 等，免填 Cookie</div></div>
+          <button class="btn btn-sm" id="ob1">扫描本机</button>
+        </div>
+        <div class="ob-step" data-step="2">
+          <div class="ob-num">2</div>
+          <div class="ob-main"><div class="ob-title">添加平台或填入登录信息</div><div class="ob-desc">粘贴网址自动检测，或直接给已有平台填入 Cookie</div></div>
+          <button class="btn btn-sm" id="ob2">添加平台</button>
+        </div>
+        <div class="ob-step" data-step="3">
+          <div class="ob-num">3</div>
+          <div class="ob-main"><div class="ob-title">一键领取，并在设置里开启定时</div><div class="ob-desc">关闭窗口后仍会在托盘后台运行</div></div>
+          <button class="btn btn-sm" id="ob3">一键领取</button>
+        </div>
+      </div>
+    </section>
+
     <section class="card">
       <div class="card-head">
         <div>
@@ -67,6 +94,7 @@
         </div>
         <div class="card-head-actions">
           <span class="muted" id="svcCount"></span>
+          <button class="btn btn-sm btn-ghost" id="btnDemo">试用演示</button>
           <button class="btn btn-sm" id="btnScanAgents">扫描本机</button>
           <button class="btn btn-sm" id="btnAdd">添加平台</button>
         </div>
@@ -99,7 +127,7 @@
         <div id="heatmap" class="heatmap"></div>
       </section>
       <section class="card">
-        <div class="card-head"><h2>价值报告</h2><span class="muted">近 14 天真实到账</span></div>
+        <div class="card-head"><h2>价值报告</h2><span class="muted" id="valueMeta">近 14 天真实到账</span></div>
         <div id="dailyBars" class="bars"></div>
       </section>
       <section class="card">
@@ -281,6 +309,16 @@
               <option value="dark">深色主题</option>
             </select>
           </div>
+          <div class="form-row advanced-only">
+            <button class="btn" id="btnSecurityDemo">运行安全演示（越权 / 外发 / 明文 / command / SSRF）</button>
+          </div>
+        </div>
+        <div class="form-section advanced-only">
+          <div class="section-title">价值换算</div>
+          <div class="form-row">
+            <input class="input" id="setPointsPerYuan" type="number" min="1" step="1" placeholder="多少积分 ≈ ¥1（默认 100）" />
+            <input class="input" id="setMonthlyCost" type="number" min="0" step="1" placeholder="每月订阅成本（元，可选，用于算回本率）" />
+          </div>
         </div>
         <div class="form-section advanced-only">
           <div class="section-title">AI 配方助手</div>
@@ -299,8 +337,12 @@
             <button class="btn" id="btnExport">导出能力包（json）</button>
           </div>
           <div class="form-row">
+            <input class="input" id="setCloudLedgerUrl" placeholder="云端账本地址（GitHub Raw URL 或本地路径，用于自动同步）" />
+            <button class="btn" id="btnPullLedger">拉取并合并</button>
+          </div>
+          <div class="form-row">
             <input class="input" id="setCloudLedgerPath" placeholder="云端账本 JSON 路径，如 cloud-ledger/latest.json" />
-            <button class="btn" id="btnImportLedger">导入云端账本</button>
+            <button class="btn" id="btnImportLedger">导入本地文件</button>
           </div>
           <div class="hint" id="setExportMsg"></div>
         </div>

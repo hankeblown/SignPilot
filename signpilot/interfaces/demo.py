@@ -103,6 +103,41 @@ def seed_demo(runtime, platform: DemoPlatform):
     return runtime.registry.get(DEMO_ID)
 
 
+def run_live_demo(runtime) -> dict:
+    """在运行中的 Runtime 里启动演示平台并执行完整闭环（供控制台「试用演示」调用）。"""
+    platform = getattr(runtime, "_demo_platform", None)
+    if platform is None:
+        platform = DemoPlatform().start()
+        runtime._demo_platform = platform
+    platform.set_legacy(False)
+    seed_demo(runtime, platform)
+    steps = []
+
+    r1 = runtime.runner.run(ids=[DEMO_ID, READER_ID], action="claim", confirm=True)
+    steps.append({"title": "旧能力领取（模拟平台改版，积分站失败）", "results": r1.get("results") or []})
+
+    h = runtime.compiler.heal(DEMO_ID, apply=True)
+    steps.append({
+        "title": "自愈编译器探测新接口并应用候选修复",
+        "ok": bool(h.get("ok")), "message": h.get("message", ""), "diff": h.get("diff") or [],
+    })
+
+    r2 = runtime.runner.run(ids=[DEMO_ID, READER_ID], action="claim", confirm=True)
+    steps.append({"title": "修复后再次领取（二次核验）", "results": r2.get("results") or []})
+
+    r3 = runtime.runner.run(ids=[DEMO_ID, READER_ID], action="claim", confirm=True)
+    steps.append({"title": "再次领取（幂等去重，不重复计收益）", "results": r3.get("results") or []})
+
+    rep = runtime.ledger.report(days=30)
+    chain = rep.get("chain") or {}
+    steps.append({
+        "title": "账本校验",
+        "chain": chain, "today_real": rep.get("today_real"), "total_real": rep.get("total_real"),
+    })
+    summary = f"今日真实到账 +{rep.get('today_real', 0)} · 账本哈希链：{'通过' if chain.get('ok') else '异常'}（{chain.get('count', 0)} 条回执）"
+    return {"ok": True, "steps": steps, "platform": platform.base_url, "summary": summary}
+
+
 def _print_results(res: dict):
     for item in res.get("results") or []:
         amt = f" · 真实 +{item['amount_real']}" if item.get("amount_real") else ""

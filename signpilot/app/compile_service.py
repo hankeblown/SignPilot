@@ -158,6 +158,7 @@ class CompileService:
         if not dry_ok:
             return {"ok": False, "message": f"候选修复 dry-run 未通过：{dry_msg}"}
 
+        self.ledger.audit("heal", "heal.candidate", cid, "ok", f"{old_claim_url} -> {origin + claim_path}")
         if apply:
             saved = self.registry.save_user(cand)
             self.ledger.audit("heal", "heal.apply", cid, "ok", f"{old_claim_url} -> {origin + claim_path}")
