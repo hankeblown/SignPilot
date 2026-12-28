@@ -71,6 +71,7 @@ class ApiServer:
             "autostart": auto_on,
             "registry_errors": rt.registry.errors(),
             "vault_status": rt.vault.status(),
+            "home": rt.home,
         }
 
     def _make_handler(self):
@@ -159,6 +160,15 @@ class ApiServer:
                     qs = urllib.parse.parse_qs(u.query)
                     tid = (qs.get("task_id") or [""])[0]
                     return self._json(200, {"ok": True, "task": get_task(tid)})
+                if path == "/api/capability/yaml":
+                    from .. import yamlutil
+                    qs = urllib.parse.parse_qs(u.query)
+                    cid = (qs.get("id") or [""])[0]
+                    cap = srv.runtime.registry.get(cid)
+                    raw = getattr(cap, "raw", None) if cap is not None else None
+                    if not isinstance(raw, dict) or "request" not in raw:
+                        return self._json(404, {"ok": False, "message": "该能力不是 YAML 配方"})
+                    return self._json(200, {"ok": True, "yaml": yamlutil.dump_yaml(raw)})
                 return self._json(404, {"ok": False, "message": "Not Found"})
 
             def do_POST(self):

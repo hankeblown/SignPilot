@@ -4,173 +4,126 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light dark" />
-  <title>SignPilot · 个人代理行动层</title>
+  <title>SignPilot</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
-<body>
-  <div class="orb orb-a"></div>
-  <div class="orb orb-b"></div>
-
+<body data-mode="simple">
   <header class="topbar">
     <div class="brand">
       <div class="logo" aria-hidden="true">
-        <svg viewBox="0 0 32 32" width="26" height="26" fill="none">
-          <path d="M16 2.5 27.5 8v8.2c0 6.3-4.6 11.2-11.5 13.3C9.1 27.4 4.5 22.5 4.5 16.2V8L16 2.5Z" fill="currentColor" opacity=".16"/>
-          <path d="M16 2.5 27.5 8v8.2c0 6.3-4.6 11.2-11.5 13.3C9.1 27.4 4.5 22.5 4.5 16.2V8L16 2.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-          <path d="M10.5 16.3l3.6 3.6 7.4-7.8" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+        <svg viewBox="0 0 32 32" width="22" height="22" fill="none">
+          <path d="M16 3 26.5 8v7.6c0 5.9-4.3 10.4-10.5 12.4C9.8 26 5.5 21.5 5.5 15.6V8L16 3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+          <path d="M11 16.2l3.4 3.4 6.8-7.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
       </div>
-      <div>
-        <div class="brand-name">SignPilot <span class="ver" id="verBadge">v2.0</span></div>
-        <div class="brand-sub">个人代理行动层</div>
-      </div>
+      <span class="brand-name">SignPilot</span>
+      <span class="brand-ver" id="verBadge">v2.1</span>
     </div>
-    <div class="topbar-right">
-      <span class="conn" id="connDot"><i></i><span>本地运行</span></span>
-      <button class="btn btn-sm" id="btnAdd">添加平台</button>
+    <div class="topbar-actions">
+      <div class="segmented" role="tablist" aria-label="界面模式">
+        <button class="seg-btn active" id="modeSimple" role="tab" aria-selected="true">简单</button>
+        <button class="seg-btn" id="modeAdvanced" role="tab" aria-selected="false">高级</button>
+      </div>
       <button class="icon-btn" id="btnSettings" title="设置" aria-label="设置">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="3.2"/>
           <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/>
         </svg>
       </button>
-      <button class="icon-btn" id="btnTheme" title="切换主题" aria-label="切换主题">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-          <circle cx="12" cy="12" r="4"/>
-          <path d="M12 2v2.2M12 19.8V22M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2 12h2.2M19.8 12H22M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/>
-        </svg>
-      </button>
-      <button class="btn btn-primary" id="btnClaimAll">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2Z"/></svg>
-        立即领取
-      </button>
+      <button class="btn btn-primary" id="btnClaimAll">一键领取</button>
     </div>
   </header>
 
   <main class="wrap">
-    <section class="hero">
-      <div class="hero-copy">
-        <div class="eyebrow">MCP NATIVE · LOCAL FIRST · VERIFIABLE</div>
-        <h1>把会过期的 AI 价值，<br /><span class="grad">交给代理去接住。</span></h1>
-        <p class="hero-sub">凭证锁进保险箱，能力按声明执行，每次动作都有可验证的回执。签到只是它的第一个动作。</p>
-        <div class="hero-pills">
-          <span class="pill">MCP Server</span>
-          <span class="pill">能力沙箱</span>
-          <span class="pill">自愈编译</span>
-          <span class="pill">哈希链账本</span>
-        </div>
+    <section class="summary">
+      <div class="summary-main">
+        <div class="summary-label">今日到账</div>
+        <div class="summary-value" id="todayReal">+0</div>
+        <div class="summary-sub" id="todaySub">只统计已核验的到账</div>
       </div>
-      <div class="hero-card">
-        <div class="hero-card-top">
-          <span class="hero-card-label">今日验证捕获</span>
-          <span class="hero-chip" id="heroChainChip">校验中</span>
-        </div>
-        <div class="hero-card-num" id="heroReal">+0</div>
-        <div class="hero-card-meta">真实到账 · 估算 <b id="heroEst">0</b></div>
-        <div class="hero-card-foot">
-          <span id="heroChainText">账本哈希链：—</span>
-        </div>
+      <div class="summary-item">
+        <div class="summary-label">累计到账</div>
+        <div class="summary-num" id="totalReal">+0</div>
       </div>
-    </section>
-
-    <section class="stats" id="statsGrid">
-      <div class="stat">
-        <div class="stat-label">累计真实到账</div>
-        <div class="stat-num" id="stTotal">+0</div>
-        <div class="stat-sub" id="stTotalSub">只统计已核验的领取</div>
+      <div class="summary-item">
+        <div class="summary-label">连续天数</div>
+        <div class="summary-num" id="streak">0 天</div>
       </div>
-      <div class="stat">
-        <div class="stat-label">连续捕获</div>
-        <div class="stat-num" id="stStreak">0 天</div>
-        <div class="stat-sub" id="stStreakSub">以已核验回执为准</div>
+      <div class="summary-item advanced-only">
+        <div class="summary-label">成功率</div>
+        <div class="summary-num" id="rate">—</div>
       </div>
-      <div class="stat">
-        <div class="stat-label">执行成功率</div>
-        <div class="stat-num" id="stRate">—</div>
-        <div class="stat-sub" id="stRateSub">成功 / (成功 + 失败)</div>
-      </div>
-      <div class="stat">
-        <div class="stat-label">活跃天数</div>
-        <div class="stat-num" id="stActive">0</div>
-        <div class="stat-sub">近 30 天有回执的天数</div>
-      </div>
-      <div class="stat">
-        <div class="stat-label">节省时间</div>
-        <div class="stat-num" id="stSaved">0 分钟</div>
-        <div class="stat-sub">按每次操作估算</div>
-      </div>
-      <div class="stat">
-        <div class="stat-label">能力服务</div>
-        <div class="stat-num" id="stServices">0</div>
-        <div class="stat-sub" id="stServicesSub">—</div>
+      <div class="summary-item advanced-only">
+        <div class="summary-label">估算额度</div>
+        <div class="summary-num" id="estimated">0</div>
       </div>
     </section>
 
-    <section class="grid">
-      <div class="col-main">
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h2>能力服务</h2>
-              <p class="card-desc">每个能力都必须声明访问域名、密钥与副作用；首次运行需要授权确认。</p>
-            </div>
-            <span class="muted" id="svcCount"></span>
-          </div>
-          <div id="serviceList" class="service-list"></div>
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>我的平台</h2>
+          <p class="card-desc" id="svcDesc">免设置的内置平台可以直接领取；其他平台填入登录信息后即可领取。</p>
         </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h2>回执账本</h2>
-              <p class="card-desc">哈希链 + HMAC 签名；同日重复运行记为 DUPLICATE，不重复计收益。</p>
-            </div>
-            <span class="muted" id="ledgerCount"></span>
-          </div>
-          <div class="table-wrap">
-            <table class="ledger">
-              <thead>
-                <tr><th>时间</th><th>服务</th><th>状态</th><th class="num">真实</th><th class="num">估算</th><th>说明</th></tr>
-              </thead>
-              <tbody id="ledgerBody"></tbody>
-            </table>
-          </div>
+        <div class="card-head-actions">
+          <span class="muted" id="svcCount"></span>
+          <button class="btn btn-sm" id="btnAdd">添加平台</button>
         </div>
       </div>
+      <div id="serviceList" class="service-list"></div>
+    </section>
 
-      <div class="col-side">
-        <div class="card">
-          <div class="card-head">
-            <h2>14 周捕获热力图</h2>
-            <span class="muted" id="heatMeta"></span>
-          </div>
-          <div id="heatmap" class="heatmap"></div>
-          <div class="heat-legend">
-            <span>少</span><i class="lv0"></i><i class="lv1"></i><i class="lv2"></i><i class="lv3"></i><span>多</span>
-          </div>
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>最近记录</h2>
+          <p class="card-desc">每一次领取都会留下可验证的回执。</p>
         </div>
-
-        <div class="card">
-          <div class="card-head">
-            <h2>价值报告</h2>
-            <span class="muted">近 14 天真实到账</span>
-          </div>
-          <div id="dailyBars" class="bars"></div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <h2>授权与审计</h2>
-            <span class="muted" id="consentCount"></span>
-          </div>
-          <div id="consentList" class="consent-list"></div>
-          <div class="divider"></div>
-          <div id="auditList" class="audit-list"></div>
-        </div>
+        <span class="muted" id="ledgerCount"></span>
+      </div>
+      <div id="recentSimple" class="recent-list simple-only"></div>
+      <div class="table-wrap advanced-only">
+        <table class="ledger">
+          <thead>
+            <tr><th>时间</th><th>平台</th><th>状态</th><th class="num">真实</th><th class="num">估算</th><th>说明</th></tr>
+          </thead>
+          <tbody id="ledgerBody"></tbody>
+        </table>
       </div>
     </section>
 
-    <section class="card logs-card">
+    <div class="advanced-grid advanced-only">
+      <section class="card">
+        <div class="card-head"><h2>14 周捕获热力图</h2><span class="muted" id="heatMeta"></span></div>
+        <div id="heatmap" class="heatmap"></div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>价值报告</h2><span class="muted">近 14 天真实到账</span></div>
+        <div id="dailyBars" class="bars"></div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>授权与审计</h2><span class="muted" id="consentCount"></span></div>
+        <div id="consentList" class="consent-list"></div>
+        <div class="divider"></div>
+        <div id="auditList" class="audit-list"></div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>开发者入口</h2><span class="muted">MCP · CLI</span></div>
+        <div class="dev-block">
+          <div class="dev-label">MCP 配置（Claude / Trae / Cursor）</div>
+          <pre class="code" id="mcpSnippet"></pre>
+          <button class="btn btn-sm" id="btnCopyMcp">复制 MCP 配置</button>
+        </div>
+        <div class="dev-block">
+          <div class="dev-label">常用命令</div>
+          <pre class="code" id="cliSnippet"></pre>
+          <button class="btn btn-sm" id="btnCopyCli">复制命令</button>
+        </div>
+        <div class="dev-meta" id="devMeta"></div>
+      </section>
+    </div>
+
+    <section class="card advanced-only">
       <div class="card-head">
         <div>
           <h2>运行日志</h2>
@@ -181,13 +134,10 @@
       <div id="logBox" class="log-box"></div>
     </section>
 
-    <footer class="footer">
-      <span>SignPilot 2.0 · 本地优先 · 数据只存在这台电脑</span>
-      <span class="footer-sep">·</span>
-      <span>MCP · CLI · Web 共用同一套领域引擎</span>
-    </footer>
+    <footer class="footer">数据只保存在本机 · 密钥经加密保险箱保护</footer>
   </main>
 
+  <!-- 通用弹窗：授权确认 / 填入密钥 / 自愈 / 查看 YAML -->
   <div class="modal" id="modal" aria-hidden="true">
     <div class="modal-card" role="dialog" aria-modal="true">
       <div class="modal-head">
@@ -205,6 +155,7 @@
     </div>
   </div>
 
+  <!-- 添加平台 -->
   <div class="modal" id="addModal" aria-hidden="true">
     <div class="modal-card wide" role="dialog" aria-modal="true">
       <div class="modal-head">
@@ -213,29 +164,29 @@
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
         </button>
       </div>
-      <p class="modal-desc">粘贴网址自动发现签到接口，或粘贴浏览器复制出来的 cURL。生成的配置会先经过校验，再由你确认保存。</p>
+      <p class="modal-desc">粘贴网址自动发现签到接口，生成的配置会先经过校验，再由你确认保存。</p>
       <div class="modal-body">
         <div class="form-section">
-          <div class="section-title">方式一：粘贴网址自动检测</div>
+          <div class="section-title">粘贴网址</div>
           <div class="form-row">
             <input class="input" id="urlInput" placeholder="https://example.com（先在该网站登录）" />
-            <input class="input" id="urlName" placeholder="平台显示名（可选）" />
+            <input class="input" id="urlName" placeholder="平台名称（可选）" />
           </div>
           <div class="form-row">
             <button class="btn btn-primary" id="btnUrlDetect">直接检测</button>
-            <button class="btn" id="btnLoginCapture">弹登录小窗口检测</button>
+            <button class="btn" id="btnLoginCapture">弹登录小窗口</button>
             <button class="btn btn-ghost" id="btnLoginCancel" style="display:none;">关闭登录小窗口</button>
           </div>
           <div class="inline-msg" id="urlMsg"></div>
           <div id="urlOptions" class="cand-list"></div>
         </div>
-        <div class="divider"></div>
-        <div class="form-section">
-          <div class="section-title">方式二：粘贴 cURL（精准兜底，密钥自动进保险箱）</div>
+        <div class="divider advanced-only"></div>
+        <div class="form-section advanced-only">
+          <div class="section-title">粘贴 cURL（精准兜底，密钥自动进保险箱）</div>
           <textarea class="input mono" id="curlInput" rows="3" placeholder="curl 'https://api.example.com/sign' -H 'Cookie: ...' ..."></textarea>
           <div class="form-row">
             <input class="input" id="curlId" placeholder="能力 ID（可选，如 my_site）" />
-            <input class="input" id="curlName" placeholder="平台显示名（可选）" />
+            <input class="input" id="curlName" placeholder="平台名称（可选）" />
             <button class="btn btn-primary" id="btnImportCurl">导入并保存</button>
           </div>
           <div class="inline-msg" id="curlMsg"></div>
@@ -244,6 +195,7 @@
     </div>
   </div>
 
+  <!-- 设置 -->
   <div class="modal" id="settingsModal" aria-hidden="true">
     <div class="modal-card wide" role="dialog" aria-modal="true">
       <div class="modal-head">
@@ -252,11 +204,11 @@
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
         </button>
       </div>
-      <p class="modal-desc">定时、通知、开机自启与云端配置包。设置保存在本机 <code>settings.json</code>，推送地址保存在加密保险箱。</p>
+      <p class="modal-desc">定时、通知与系统选项。设置保存在本机，推送地址保存在加密保险箱。</p>
       <div class="modal-body">
         <div class="form-section">
           <div class="section-title">后台定时</div>
-          <label class="check-row"><input type="checkbox" id="setSchedEnabled" /> 开启定时自动领取（关掉窗口也会在托盘继续运行）</label>
+          <label class="check-row"><input type="checkbox" id="setSchedEnabled" /> 开启定时自动领取（关闭窗口也会在托盘继续运行）</label>
           <div class="form-row">
             <input class="input" id="setSchedTimes" placeholder="多个时间用逗号分隔，如 08:30, 12:00, 20:00" />
             <label class="check-row inline"><input type="checkbox" id="setCatchup" /> 错过时间后补跑最近一次</label>
@@ -281,15 +233,21 @@
             </select>
           </div>
           <div class="form-row">
-            <input class="input" id="setWebhook" type="password" placeholder="手机推送 Webhook 地址（留空表示不修改，存进加密保险箱）" autocomplete="off" />
+            <input class="input" id="setWebhook" type="password" placeholder="手机推送 Webhook 地址（留空表示不修改）" autocomplete="off" />
           </div>
         </div>
         <div class="form-section">
           <div class="section-title">系统</div>
           <label class="check-row"><input type="checkbox" id="setAutostart" /> 开机自动启动（后台托盘模式，静默不弹窗）</label>
-          <label class="check-row"><input type="checkbox" id="setAllowCode" /> 允许本地 command / python 能力（高风险，默认关闭）</label>
+          <label class="check-row advanced-only"><input type="checkbox" id="setAllowCode" /> 允许本地 command / python 能力（高风险，默认关闭）</label>
+          <div class="form-row advanced-only">
+            <select class="input" id="setTheme">
+              <option value="light">浅色主题</option>
+              <option value="dark">深色主题</option>
+            </select>
+          </div>
         </div>
-        <div class="form-section">
+        <div class="form-section advanced-only">
           <div class="section-title">云端与导出</div>
           <div class="form-row">
             <button class="btn" id="btnCloudPrepare">生成云端配置包（zip）</button>

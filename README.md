@@ -63,11 +63,12 @@ python -m signpilot demo --open
   账本哈希链：通过（6 条回执）
 ```
 
-![SignPilot 控制台](docs/assets/dashboard.png)
+![SignPilot 控制台 · 简单模式（默认）](docs/assets/dashboard.png)
 
-<p align="center"><img src="docs/assets/dashboard-dark.png" alt="SignPilot 控制台 · 深色主题" width="86%" /></p>
+<p align="center"><img src="docs/assets/dashboard-advanced.png" alt="SignPilot 控制台 · 高级模式" width="86%" /></p>
+<p align="center"><img src="docs/assets/dashboard-dark.png" alt="SignPilot 控制台 · 高级模式深色主题" width="86%" /></p>
 
-> 控制台：真实到账 / 估算拆分、能力服务（含免设置的内置本机适配器）、自愈、回执账本、14 周热力图、价值报告、授权与审计、实时日志。浅色 / 深色主题一键切换。
+> **双模式极简界面**：默认「简单」模式只保留 3 个核心数字、平台列表与最近记录，普通人打开即用；顶栏一键切到「高级」模式，查看信任/风险、YAML、自愈、完整账本、热力图、价值报告、授权审计、运行日志与开发者入口（MCP / CLI）。完整优化方案与验收标准见 [docs/UI_DESIGN.md](docs/UI_DESIGN.md)。
 
 <table>
   <tr>

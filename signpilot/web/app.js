@@ -3,15 +3,46 @@
 
   const TOKEN = window.__SP_TOKEN__ || "";
   const $ = (id) => document.getElementById(id);
-  const state = { data: null, ledger: [], busy: false, logsClearedCount: 0, modalOk: null };
-
-  const STATUS_LABEL = {
-    CLAIMED: "刚领到", ALREADY: "今日已领", READY: "待领取", DONE: "已完成",
-    FAILED: "失败", SKIPPED: "已跳过", UNVERIFIED: "未核验", DUPLICATE: "已去重",
-    UNAVAILABLE: "不可领",
+  const state = {
+    data: null, ledger: [], busy: false, mode: "simple",
+    logsClearedCount: 0, modalOk: null,
   };
+
+  const ST = {
+    CLAIMED: "已领取", ALREADY: "今天已领", READY: "可领取", DONE: "已完成",
+    FAILED: "失败", SKIPPED: "已跳过", UNVERIFIED: "未核验", DUPLICATE: "已记录", UNAVAILABLE: "暂不可领",
+  };
+  const OK_STATUS = ["CLAIMED", "ALREADY", "DONE", "READY"];
   const TRUST_LABEL = { builtin: "内置", verified: "已验证", community: "社区", local: "本地" };
   const RISK_LABEL = { low: "低风险", medium: "中风险", high: "高风险" };
+  const ERROR_TEXT = {
+    AUTH_EXPIRED: "登录信息可能已过期，请重新填写",
+    SCHEMA_CHANGED: "平台接口有变化，可切到高级模式修复",
+    RATE_LIMITED: "平台限流，请稍后再试",
+    NETWORK: "网络异常，请稍后再试",
+    VERIFY_FAILED: "未确认到账，请稍后再查询",
+    ASSERTION_FAILED: "返回结果异常，请稍后重试",
+    POLICY_DENIED: "被安全策略拒绝",
+  };
+
+  function statusLabel(st, simple) {
+    if (!simple) return ST[st] || st;
+    if (st === "DUPLICATE") return "今天已领";
+    if (st === "UNVERIFIED") return "待确认";
+    if (st === "SKIPPED") return "已跳过";
+    return ST[st] || st;
+  }
+
+  function friendlyMsg(r) {
+    if (!r) return "还没运行过";
+    if (r.status === "DUPLICATE") return "今天已领取过";
+    if (r.status === "ALREADY") return "今天已领取";
+    if (r.status === "CLAIMED") return r.message || "领取成功";
+    if (r.status === "READY") return "今天可以领取";
+    if (r.status === "FAILED") return ERROR_TEXT[r.error_code] || "领取失败，可稍后重试";
+    if (r.status === "SKIPPED") return "已跳过";
+    return r.message || ST[r.status] || "";
+  }
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -35,119 +66,114 @@
     el.className = "toast" + (isErr ? " err" : "");
     el.textContent = msg;
     $("toastWrap").appendChild(el);
-    setTimeout(() => el.remove(), 4200);
+    setTimeout(() => el.remove(), 4000);
   }
 
   function applyTheme(theme) {
     document.documentElement.setAttribute("data-theme", theme === "dark" ? "dark" : "light");
-    try { localStorage.setItem("sp-theme", theme); } catch (_) {}
+    try { localStorage.setItem("sp-theme", theme === "dark" ? "dark" : "light"); } catch (_) {}
+  }
+
+  function setMode(mode, persist) {
+    state.mode = mode === "advanced" ? "advanced" : "simple";
+    document.body.setAttribute("data-mode", state.mode);
+    $("modeSimple").classList.toggle("active", state.mode === "simple");
+    $("modeAdvanced").classList.toggle("active", state.mode === "advanced");
+    $("modeSimple").setAttribute("aria-selected", state.mode === "simple");
+    $("modeAdvanced").setAttribute("aria-selected", state.mode === "advanced");
+    $("svcDesc").textContent = state.mode === "advanced"
+      ? "每个能力都声明了访问域名、密钥与副作用；首次运行需要授权确认。"
+      : "免设置的内置平台可以直接领取；其他平台填入登录信息后即可领取。";
+    if (persist) { try { localStorage.setItem("sp-mode", state.mode); } catch (_) {} }
+    if (state.data) renderAll();
   }
 
   // ---------------- 数据刷新 ----------------
   async function refresh() {
     try {
-      const [st, lg] = await Promise.all([api("/api/state"), api("/api/ledger?limit=60")]);
+      const [st, lg] = await Promise.all([api("/api/state"), api("/api/ledger?limit=80")]);
       if (st && st.ok) {
         state.data = st;
         state.ledger = (lg && lg.rows) || [];
-        $("connDot").classList.remove("offline");
         renderAll();
       }
-    } catch (e) {
-      $("connDot").classList.add("offline");
-    }
+    } catch (_) { /* 轮询失败忽略，下一轮重试 */ }
   }
 
   function renderAll() {
     const d = state.data;
     if (!d) return;
     const rep = d.stats || {};
-    const chain = rep.chain || { ok: false, count: 0 };
-    $("verBadge").textContent = "v" + (d.version || "2.0");
-    $("heroReal").textContent = "+" + (rep.today_real || 0);
-    $("heroEst").textContent = rep.today_estimated || 0;
-    $("heroChainText").textContent = "账本哈希链：" + (chain.ok ? "校验通过" : "校验异常") + " · " + (chain.count || 0) + " 条回执";
-    const chip = $("heroChainChip");
-    chip.textContent = chain.ok ? "哈希链通过" : "哈希链异常";
-    chip.classList.toggle("bad", !chain.ok);
+    $("verBadge").textContent = "v" + (d.version || "2.1");
+    $("todayReal").textContent = "+" + (rep.today_real || 0);
+    $("totalReal").textContent = "+" + (rep.total_real || 0);
+    $("streak").textContent = (rep.streak_days || 0) + " 天";
+    $("rate").textContent = (rep.success_rate != null ? rep.success_rate : "—") + "%";
+    $("estimated").textContent = rep.total_estimated || 0;
 
-    $("stTotal").textContent = "+" + (rep.total_real || 0);
-    $("stTotalSub").textContent = "估算 " + (rep.total_estimated || 0) + " · 仅统计已核验";
-    $("stStreak").textContent = (rep.streak_days || 0) + " 天";
-    $("stRate").textContent = (rep.success_rate != null ? rep.success_rate : "—") + "%";
-    $("stRateSub").textContent = "成功 " + (rep.success_count || 0) + " / 失败 " + (rep.failure_count || 0);
-    $("stActive").textContent = rep.active_days || 0;
-    const mins = rep.minutes_saved || 0;
-    $("stSaved").textContent = mins >= 60 ? (mins / 60).toFixed(1) + " 小时" : mins + " 分钟";
-    const svcs = d.services || [];
-    const enabled = svcs.filter((s) => s.enabled).length;
-    $("stServices").textContent = svcs.length;
-    $("stServicesSub").textContent = enabled + " 个已启用";
-    $("svcCount").textContent = svcs.length + " 个能力";
-
-    renderServices(d);
+    renderServices(d.services || []);
+    renderRecent();
     renderLedger();
     renderHeatmap(d.heatmap || []);
     renderBars(d.daily || []);
     renderConsents(d.consents || []);
     renderAudits(d.audits || []);
     renderLogs(d.logs || []);
-    const errCount = Object.keys(d.registry_errors || {}).length;
-    if (errCount) toast("有 " + errCount + " 个能力文件损坏，请查看 doctor 输出", true);
+    renderDev(d);
   }
 
-  // ---------------- 能力服务 ----------------
-  function renderServices(d) {
+  // ---------------- 平台 ----------------
+  function renderServices(svcs) {
     const box = $("serviceList");
-    const svcs = d.services || [];
+    $("svcCount").textContent = svcs.length ? svcs.length + " 个" : "";
     if (!svcs.length) {
-      box.innerHTML = '<div class="empty">还没有能力。运行 <code>signpilot demo</code> 或 <code>signpilot import-curl</code> 添加第一个能力。</div>';
+      box.innerHTML = '<div class="empty">还没有平台。点击「添加平台」开始，或运行 signpilot demo 体验。</div>';
       return;
     }
     box.innerHTML = svcs.map((s) => {
-      const st = s.last_status || "";
+      const isBuiltin = s.runtime === "python";
       const missing = s.missing_secrets || [];
-      let chip = "";
-      if (st) chip = '<span class="chip ' + esc(st) + '">' + esc(STATUS_LABEL[st] || st) + "</span>";
-      else if (missing.length) chip = '<span class="chip READY">缺少密钥</span>';
-      else chip = '<span class="chip">还没运行</span>';
-      const real = s.last_status === "CLAIMED" && s.last_amount_real ? '<span class="amt-real">+' + esc(s.last_amount_real) + "</span>" : "";
-      const est = s.last_status === "CLAIMED" && s.last_amount_estimated && !s.last_amount_real ? '<span class="amt-est">估算 ' + esc(s.last_amount_estimated) + "</span>" : "";
-      const isBuiltinLocal = s.runtime === "python";
+      const st = s.last_status || "";
+      const simple = state.mode !== "advanced";
+      const chipCls = st === "FAILED" ? "err" : (OK_STATUS.includes(st) ? "ok" : "");
+      const chipText = st ? statusLabel(st, simple) : (missing.length ? "待填登录信息" : "未运行");
+      let amt = "";
+      if (st === "CLAIMED" && s.last_amount_real) amt = '<span class="amt">+' + esc(s.last_amount_real) + "</span>";
+      else if (st === "CLAIMED" && s.last_amount_estimated) amt = '<span class="amt">≈' + esc(s.last_amount_estimated) + "</span>";
       const tags = [
-        isBuiltinLocal ? '<span class="tag trust-builtin">免设置</span>' : '<span class="tag trust-' + esc(s.trust) + '">' + esc(TRUST_LABEL[s.trust] || s.trust) + "</span>",
-        s.risk !== "low" ? '<span class="tag risk-' + esc(s.risk) + '">' + esc(RISK_LABEL[s.risk] || s.risk) + "</span>" : "",
-        (!isBuiltinLocal && !s.consent && !missing.length) ? '<span class="tag warn">首次需授权</span>' : "",
-        missing.length ? '<span class="tag warn">缺少 ' + missing.length + " 个密钥</span>" : "",
-        s.last_verified && st === "CLAIMED" ? '<span class="tag trust-builtin">已核验</span>' : "",
+        isBuiltin ? '<span class="tag brand simple-only">免设置</span>' : "",
+        s.risk === "high" ? '<span class="tag warn">高风险</span>' : "",
+        missing.length ? '<span class="tag warn">缺少登录信息</span>' : "",
+        '<span class="tag advanced-only">' + esc(TRUST_LABEL[s.trust] || s.trust) + "</span>",
+        '<span class="tag advanced-only">' + esc(RISK_LABEL[s.risk] || s.risk) + "</span>",
       ].join("");
       const msg = missing.length
-        ? "缺少登录信息：" + missing.join(", ") + " —— 点右边「填入密钥」粘贴后即可领取"
-        : (s.last_message || s.description || "还没运行过，点「领取」试一下");
+        ? "填入登录信息后即可领取"
+        : (simple ? friendlyMsg({ status: st, message: s.last_message, error_code: s.last_error_code }) : (s.last_message || s.description || "还没运行过"));
+      const meta = '<div class="svc-meta advanced-only">' + esc(s.id) + " · " + esc(isBuiltin ? "内置适配器" : s.runtime) + " · " +
+        esc((s.hosts || []).join(", ") || "本机登录态") + "</div>";
       const actions = missing.length
         ? '<button class="btn btn-sm btn-primary" data-act="vault" data-id="' + esc(s.id) + '">填入密钥</button>'
         : [
-            '<button class="btn btn-sm" data-act="status" data-id="' + esc(s.id) + '">查状态</button>',
+            '<button class="btn btn-sm advanced-only" data-act="status" data-id="' + esc(s.id) + '">查状态</button>',
+            s.runtime === "http" ? '<button class="btn btn-sm advanced-only" data-act="heal" data-id="' + esc(s.id) + '">自愈</button>' : "",
+            !isBuiltin ? '<button class="btn btn-sm advanced-only" data-act="yaml" data-id="' + esc(s.id) + '">YAML</button>' : "",
             '<button class="btn btn-sm btn-primary" data-act="claim" data-id="' + esc(s.id) + '">领取</button>',
-            s.runtime === "http" ? '<button class="btn btn-sm" data-act="heal" data-id="' + esc(s.id) + '">自愈</button>' : "",
-          ].join("");
+          ].filter(Boolean).join("");
       return '<div class="service' + (s.enabled ? "" : " disabled") + '">' +
         '<div class="svc-avatar">' + esc((s.name || s.id || "?").slice(0, 1).toUpperCase()) + "</div>" +
         '<div class="svc-main">' +
           '<div class="svc-title-row"><span class="svc-name">' + esc(s.name) + "</span>" + tags + "</div>" +
-          '<div class="svc-desc" title="' + esc(s.description) + '">' + esc(s.id) + " · " + esc(isBuiltinLocal ? "内置适配器" : s.runtime) + " · " + esc((s.hosts || []).join(", ") || "本机登录态") + "</div>" +
-          '<div class="svc-msg" title="' + esc(msg) + '">' + esc(msg) + "</div>" +
+          '<div class="svc-msg" title="' + esc(msg) + '">' + esc(msg) + "</div>" + meta +
         "</div>" +
         '<div class="svc-side">' +
-          '<div class="svc-status-row">' + chip + real + est + "</div>" +
+          '<span class="chip ' + chipCls + '">' + esc(chipText) + "</span>" + amt +
           '<div class="svc-actions">' + actions +
             '<label class="switch" title="是否参与一键领取"><input type="checkbox" data-act="toggle" data-id="' + esc(s.id) + '" ' + (s.enabled ? "checked" : "") + '/><span class="slider"></span></label>' +
           "</div>" +
-          '<div class="muted">' + esc(s.last_run_at ? "上次 " + s.last_run_at.slice(5, 16) : "尚未运行") + "</div>" +
         "</div>" +
       "</div>";
     }).join("");
-
     box.querySelectorAll("[data-act]").forEach((el) => {
       const act = el.getAttribute("data-act");
       const id = el.getAttribute("data-id");
@@ -159,26 +185,52 @@
       } else if (act === "claim") el.onclick = () => claim([id]);
       else if (act === "status") el.onclick = () => checkStatus([id]);
       else if (act === "heal") el.onclick = () => heal(id);
+      else if (act === "yaml") el.onclick = () => openYaml(id);
       else if (act === "vault") el.onclick = () => openVaultModal(id);
     });
   }
 
-  // ---------------- 账本 ----------------
+  // ---------------- 最近记录（简单模式） ----------------
+  function renderRecent() {
+    const box = $("recentSimple");
+    const rows = (state.ledger || []).filter((r) => r.status !== "DUPLICATE").slice(0, 5);
+    if (!rows.length) {
+      box.innerHTML = '<div class="empty">还没有记录。点击右上角「一键领取」开始。</div>';
+      return;
+    }
+    box.innerHTML = rows.map((r) => {
+      const cls = r.status === "FAILED" ? "err" : (OK_STATUS.includes(r.status) ? "ok" : "");
+      let amt = "";
+      if (r.status === "CLAIMED" && r.amount_real) amt = "+" + esc(r.amount_real);
+      else if (r.status === "CLAIMED" && r.amount_estimated) amt = "≈" + esc(r.amount_estimated);
+      const msg = state.mode === "advanced" ? (r.message || ST[r.status] || r.status) : friendlyMsg(r);
+      return '<div class="recent-row">' +
+        '<span class="recent-dot ' + cls + '"></span>' +
+        '<div style="min-width:0"><div class="recent-name">' + esc(r.service_name || r.service_id) + "</div>" +
+        '<div class="recent-msg">' + esc(msg) + "</div></div>" +
+        '<span class="amt">' + amt + "</span>" +
+        '<span class="recent-time">' + esc(String(r.ts || "").slice(5, 16)) + "</span>" +
+      "</div>";
+    }).join("");
+  }
+
+  // ---------------- 账本表格（高级模式） ----------------
   function renderLedger() {
     const body = $("ledgerBody");
     const rows = state.ledger || [];
-    $("ledgerCount").textContent = rows.length + " 条最近回执";
+    $("ledgerCount").textContent = rows.length ? rows.length + " 条" : "";
     if (!rows.length) {
-      body.innerHTML = '<tr><td colspan="6"><div class="empty">账本还是空的。领取一次后，这里会出现带哈希链的回执。</div></td></tr>';
+      body.innerHTML = '<tr><td colspan="6"><div class="empty">账本为空</div></td></tr>';
       return;
     }
     body.innerHTML = rows.map((r) => {
+      const chipCls = r.status === "FAILED" ? "err" : (OK_STATUS.includes(r.status) ? "ok" : "");
       const real = r.amount_real ? '<span class="real">+' + esc(r.amount_real) + "</span>" : "—";
-      const est = r.amount_estimated ? '<span class="est">' + esc(r.amount_estimated) + "</span>" : "—";
+      const est = r.amount_estimated ? esc(r.amount_estimated) : "—";
       return "<tr>" +
         '<td class="time">' + esc(String(r.ts || "").slice(5, 16)) + "</td>" +
         "<td>" + esc(r.service_name || r.service_id) + "</td>" +
-        '<td><span class="chip ' + esc(r.status) + '">' + esc(STATUS_LABEL[r.status] || r.status) + "</span></td>" +
+        '<td><span class="chip ' + chipCls + '">' + esc(ST[r.status] || r.status) + "</span></td>" +
         '<td class="num">' + real + "</td>" +
         '<td class="num">' + est + "</td>" +
         '<td class="msg" title="' + esc(r.message) + '">' + esc(r.message) + "</td>" +
@@ -186,44 +238,40 @@
     }).join("");
   }
 
-  // ---------------- 热力图 ----------------
+  // ---------------- 高级面板 ----------------
   function renderHeatmap(cells) {
     const box = $("heatmap");
     box.innerHTML = cells.map((c) => {
       const lv = c.count >= 3 ? 3 : c.count >= 2 ? 2 : c.count >= 1 ? 1 : 0;
-      return '<div class="heat-cell' + (lv ? " lv" + lv : "") + '" title="' + esc(c.date) + "：捕获 " + esc(c.count) + " 个服务" + (c.real ? "，真实 +" + esc(c.real) : "") + '"></div>';
+      return '<div class="heat-cell' + (lv ? " lv" + lv : "") + '" title="' + esc(c.date) + "：捕获 " + esc(c.count) + " 个平台" + (c.real ? "，真实 +" + esc(c.real) : "") + '"></div>';
     }).join("");
-    const active = cells.filter((c) => c.count > 0).length;
-    $("heatMeta").textContent = "活跃 " + active + " / " + cells.length + " 天";
+    $("heatMeta").textContent = cells.filter((c) => c.count > 0).length + " / " + cells.length + " 天活跃";
   }
 
-  // ---------------- 柱状图 ----------------
   function renderBars(daily) {
     const box = $("dailyBars");
     const max = Math.max(1, ...daily.map((d) => d.real || 0));
     box.innerHTML = daily.map((d, i) => {
-      const h = d.real ? Math.max(5, Math.round((d.real / max) * 100)) : 0;
-      const showLabel = i % 2 === 0 || i === daily.length - 1;
-      const label = showLabel ? d.date.slice(5) : "";
-      return '<div class="bar-col" title="' + esc(d.date) + "：真实 +" + esc(d.real || 0) + "，估算 " + esc(d.estimated || 0) + '">' +
+      const h = d.real ? Math.max(4, Math.round((d.real / max) * 100)) : 0;
+      const label = (i % 2 === 0 || i === daily.length - 1) ? d.date.slice(5) : "";
+      return '<div class="bar-col" title="' + esc(d.date) + "：真实 +" + esc(d.real || 0) + '">' +
         '<div class="bar-track"><div class="bar-fill" style="height:' + h + '%"></div></div>' +
         '<div class="bar-label">' + esc(label) + "</div>" +
       "</div>";
     }).join("");
   }
 
-  // ---------------- 授权与审计 ----------------
   function renderConsents(list) {
     const box = $("consentList");
     $("consentCount").textContent = list.length + " 条授权";
     if (!list.length) {
-      box.innerHTML = '<div class="empty">还没有授权记录。首次领取时会请求确认。</div>';
+      box.innerHTML = '<div class="empty">还没有授权记录</div>';
       return;
     }
     box.innerHTML = list.map((c) => {
       const sc = c.scopes || {};
       return '<div class="consent-row">' +
-        "<div><b>" + esc(sc.name || c.capability_id) + "</b><small>" + esc((sc.hosts || []).join(", ")) + " · 授予于 " + esc(String(c.granted_at || "").slice(5, 16)) + "</small></div>" +
+        "<div><b>" + esc(sc.name || c.capability_id) + "</b><small>" + esc((sc.hosts || []).join(", ")) + " · " + esc(String(c.granted_at || "").slice(5, 16)) + "</small></div>" +
         '<button class="btn btn-sm btn-ghost btn-danger-ghost" data-revoke="' + esc(c.capability_id) + '">撤销</button>' +
       "</div>";
     }).join("");
@@ -231,7 +279,7 @@
       btn.onclick = async () => {
         try {
           await api("/api/consent/revoke", { id: btn.getAttribute("data-revoke") });
-          toast("已撤销授权，下次领取会重新询问");
+          toast("已撤销授权");
           await refresh();
         } catch (e) { toast(e.message, true); }
       };
@@ -246,16 +294,15 @@
       return;
     }
     box.innerHTML = list.map((a) => {
-      const resCls = a.result === "denied" || a.result === "error" ? "denied" : "ok";
+      const err = a.result === "denied" || a.result === "error";
       return '<div class="audit-row">' +
         '<span class="a-time">' + esc(String(a.ts || "").slice(5, 16)) + "</span>" +
-        '<span class="a-act">' + esc(a.action) + (a.target ? " · " + esc(a.target) : "") + "</span>" +
-        '<span class="a-res ' + resCls + '">' + esc(a.result || "") + "</span>" +
+        "<span>" + esc(a.action) + (a.target ? " · " + esc(a.target) : "") + "</span>" +
+        '<span class="a-res' + (err ? " err" : "") + '">' + esc(a.result || "") + "</span>" +
       "</div>";
     }).join("");
   }
 
-  // ---------------- 日志 ----------------
   function renderLogs(logs) {
     const box = $("logBox");
     if (state.logsClearedCount > logs.length) state.logsClearedCount = 0;
@@ -265,38 +312,21 @@
       return;
     }
     box.innerHTML = visible.map((l) => {
-      const cls = l.level === "ok" ? "ok" : l.level === "error" ? "error" : l.level === "warn" ? "warn" : "";
-      return '<div class="log-line ' + cls + '"><span class="l-ts">[' + esc(l.ts || "") + "]</span>" + esc(l.text || "") + "</div>";
+      const cls = l.level === "ok" ? "ok" : (l.level === "error" ? "error" : "");
+      return '<div class="log-line ' + cls + '">[' + esc(l.ts || "") + "] " + esc(l.text || "") + "</div>";
     }).join("");
     box.scrollTop = box.scrollHeight;
   }
 
-  // ---------------- 交互：领取 / 查询 / 自愈 ----------------
-  function setBusy(busy) {
-    state.busy = busy;
-    const btn = $("btnClaimAll");
-    if (btn) {
-      btn.disabled = busy;
-      btn.textContent = busy ? "执行中…" : "立即领取";
-    }
+  function renderDev(d) {
+    const home = d.home || "~/.signpilot";
+    const cfg = { mcpServers: { signpilot: { command: "signpilot", args: ["mcp"], env: { SIGNPILOT_HOME: home } } } };
+    $("mcpSnippet").textContent = JSON.stringify(cfg, null, 2);
+    $("cliSnippet").textContent = "signpilot demo --open\nsignpilot run --dry-run\nsignpilot run --yes\nsignpilot heal <id> --apply\nsignpilot export --cloud\nsignpilot ledger --verify";
+    $("devMeta").textContent = "数据目录：" + home + " · 版本 v" + (d.version || "2.1") + " · MCP: signpilot mcp";
   }
 
-  function summarize(res) {
-    const items = (res && res.results) || [];
-    const ok = items.filter((i) => ["CLAIMED", "ALREADY", "READY", "DONE"].includes(i.status)).length;
-    const fail = items.filter((i) => i.status === "FAILED").length;
-    if (fail) return { ok: false, text: "完成 " + ok + " 个，失败 " + fail + " 个；可在账本与日志查看原因" };
-    if (ok) return { ok: true, text: "完成 " + ok + " 个任务" };
-    return { ok: true, text: res.message || "没有需要执行的任务" };
-  }
-
-  function handleResult(res) {
-    if (!res) return;
-    if (res.ok === false && res.message) { toast(res.message, true); return; }
-    const s = summarize(res);
-    toast(s.text, !s.ok);
-  }
-
+  // ---------------- 弹窗基础 ----------------
   function openFormModal(title, desc, bodyHtml, okText, onOk) {
     $("modalTitle").textContent = title;
     $("modalDesc").textContent = desc || "";
@@ -307,43 +337,16 @@
     $("modal").setAttribute("aria-hidden", "false");
   }
 
-  function openVaultModal(id) {
-    const s = (state.data && state.data.services || []).find((x) => x.id === id);
-    if (!s) return;
-    const keys = (s.missing_secrets && s.missing_secrets.length) ? s.missing_secrets : (s.secrets || []);
-    if (!keys.length) { toast("该能力不需要手动填写密钥"); return; }
-    const html = keys.map((k) => (
-      '<div class="field"><label>' + esc(k) + '</label>' +
-      '<input class="input" type="password" data-vkey="' + esc(k) + '" placeholder="粘贴 Cookie / Token（只保存在本机保险箱）" autocomplete="off"/></div>'
-    )).join("");
-    openFormModal(
-      s.name + " · 填入登录信息",
-      "密钥只会写入本机加密保险箱，不会出现在日志、接口返回或 AI 上下文里。",
-      html,
-      "保存密钥",
-      async () => {
-        const inputs = $("modalBody").querySelectorAll("[data-vkey]");
-        let saved = 0;
-        for (const inp of inputs) {
-          const val = (inp.value || "").trim();
-          if (!val) continue;
-          await api("/api/vault/set", { key: inp.getAttribute("data-vkey"), value: val });
-          saved += 1;
-        }
-        if (!saved) { toast("没有填写任何内容", true); return; }
-        closeModal();
-        toast("已加密保存 " + saved + " 个密钥");
-        await refresh();
-      }
-    );
+  function closeModal() {
+    $("modal").classList.remove("open");
+    $("modal").setAttribute("aria-hidden", "true");
+    state.modalOk = null;
   }
 
   function openConfirm(scopes, onOk) {
-    $("modalTitle").textContent = "授权确认";
-    $("modalDesc").textContent = "代理将按以下范围执行动作。确认后会记住授权（高风险能力每次都会询问），可随时在授权中心撤销。";
-    $("modalBody").innerHTML = scopes.map((s) => (
+    const html = scopes.map((s) => (
       '<div class="scope">' +
-        '<div class="scope-title">' + esc(s.name) + ' <span class="tag trust-' + esc(s.trust) + '">' + esc(TRUST_LABEL[s.trust] || s.trust) + '</span><span class="tag risk-' + esc(s.risk) + '">' + esc(RISK_LABEL[s.risk] || s.risk) + "</span></div>" +
+        '<div class="scope-title">' + esc(s.name) + ' <span class="tag">' + esc(s.risk === "high" ? "高风险" : "首次授权") + "</span></div>" +
         '<div class="scope-meta">' +
           "<div>访问域名：<code>" + esc((s.hosts || []).join(", ")) + "</code></div>" +
           "<div>使用密钥：<code>" + esc((s.secrets || []).join(", ") || "无") + "</code></div>" +
@@ -352,32 +355,66 @@
         "</div>" +
       "</div>"
     )).join("");
-    $("modalOk").textContent = "授权并继续";
-    state.modalOk = onOk;
-    $("modal").classList.add("open");
-    $("modal").setAttribute("aria-hidden", "false");
+    openFormModal("授权确认", "代理将按以下范围执行动作；确认后会记住授权，可随时在高级模式的授权中心撤销。", html, "授权并继续", onOk);
   }
 
-  function openHealModal(id, res, onApply) {
-    $("modalTitle").textContent = "自愈候选修复";
-    $("modalDesc").textContent = "已探测到可用新接口并通过 dry-run（" + ((res.dry_run && res.dry_run.message) || "ok") + "）。确认后才会写入能力配置。";
-    const diffs = (res.diff || []).filter((d) => ["request.url", "status_request.url", "verify.request.url", "version"].some((k) => d.field === k || d.field.endsWith(k)));
-    const shown = diffs.length ? diffs : (res.diff || []).slice(0, 6);
-    $("modalBody").innerHTML = shown.map((d) => (
-      '<div class="diff-row"><code>' + esc(d.field) + "</code>" +
-      '<span class="diff-old">' + esc(String(d.old)) + "</span><span>→</span>" +
-      '<span class="diff-new">' + esc(String(d.new)) + "</span></div>"
-    )).join("") || '<div class="muted">无差异</div>';
-    $("modalOk").textContent = "应用修复";
-    state.modalOk = onApply;
-    $("modal").classList.add("open");
-    $("modal").setAttribute("aria-hidden", "false");
+  function openVaultModal(id) {
+    const s = ((state.data && state.data.services) || []).find((x) => x.id === id);
+    if (!s) return;
+    const keys = (s.missing_secrets && s.missing_secrets.length) ? s.missing_secrets : (s.secrets || []);
+    if (!keys.length) { toast("该平台不需要手动填写密钥"); return; }
+    const html = keys.map((k) => (
+      '<div class="field"><label>' + esc(k) + "</label>" +
+      '<input class="input" type="password" data-vkey="' + esc(k) + '" placeholder="粘贴 Cookie / Token（只保存在本机保险箱）" autocomplete="off"/></div>'
+    )).join("");
+    openFormModal(s.name + " · 填入登录信息", "密钥只会写入本机加密保险箱，不会出现在日志、接口返回或 AI 上下文里。", html, "保存密钥", async () => {
+      const inputs = $("modalBody").querySelectorAll("[data-vkey]");
+      let saved = 0;
+      for (const inp of inputs) {
+        const val = (inp.value || "").trim();
+        if (!val) continue;
+        await api("/api/vault/set", { key: inp.getAttribute("data-vkey"), value: val });
+        saved += 1;
+      }
+      if (!saved) { toast("没有填写任何内容", true); return; }
+      closeModal();
+      toast("已加密保存 " + saved + " 个密钥");
+      await refresh();
+    });
   }
 
-  function closeModal() {
-    $("modal").classList.remove("open");
-    $("modal").setAttribute("aria-hidden", "true");
-    state.modalOk = null;
+  async function openYaml(id) {
+    try {
+      const r = await api("/api/capability/yaml?id=" + encodeURIComponent(id));
+      if (!r.ok) return toast(r.message || "读取失败", true);
+      openFormModal(id + " · YAML", "只读预览；修改请直接编辑能力文件。", '<pre class="code">' + esc(r.yaml) + "</pre>", "关闭", async () => closeModal());
+    } catch (e) { toast(e.message, true); }
+  }
+
+  // ---------------- 领取 / 查询 / 自愈 ----------------
+  function setBusy(busy) {
+    state.busy = busy;
+    const btn = $("btnClaimAll");
+    if (btn) {
+      btn.disabled = busy;
+      btn.textContent = busy ? "执行中…" : "一键领取";
+    }
+  }
+
+  function summarize(res) {
+    const items = (res && res.results) || [];
+    const ok = items.filter((i) => OK_STATUS.includes(i.status)).length;
+    const fail = items.filter((i) => i.status === "FAILED").length;
+    if (fail) return { ok: false, text: "完成 " + ok + " 个，失败 " + fail + " 个；可在记录中查看原因" };
+    if (ok) return { ok: true, text: "完成 " + ok + " 个任务" };
+    return { ok: true, text: res.message || "没有需要执行的任务" };
+  }
+
+  function handleResult(res) {
+    if (!res) return;
+    if (res.ok === false && res.message) { toast(res.message, true); return; }
+    const s = summarize(res);
+    toast(s.text, !s.ok);
   }
 
   async function claim(ids, confirm) {
@@ -422,7 +459,14 @@
     try {
       const res = await api("/api/heal", { id, apply: false });
       if (!res.ok) { toast(res.message || "未找到可用的新接口", true); return; }
-      openHealModal(id, res, async () => {
+      const diffs = (res.diff || []).filter((d) => ["request.url", "status_request.url", "verify.request.url", "version"].some((k) => d.field === k || d.field.endsWith(k)));
+      const shown = diffs.length ? diffs : (res.diff || []).slice(0, 6);
+      const html = shown.map((d) => (
+        '<div class="diff-row"><span>' + esc(d.field) + "</span>" +
+        '<span class="diff-old">' + esc(String(d.old)) + "</span><span>→</span>" +
+        '<span class="diff-new">' + esc(String(d.new)) + "</span></div>"
+      )).join("") || '<div class="muted">无差异</div>';
+      openFormModal("自愈候选修复", "已探测到可用新接口并通过 dry-run（" + ((res.dry_run && res.dry_run.message) || "ok") + "）。确认后才会写入能力配置。", html, "应用修复", async () => {
         closeModal();
         setBusy(true);
         try {
@@ -473,7 +517,7 @@
     if (!url) return showMsg("urlMsg", "先把网站地址粘贴到上面的框里。", "err");
     $("btnUrlDetect").disabled = true;
     $("btnUrlDetect").textContent = "正在检测…";
-    showMsg("urlMsg", "正在读取该网站登录 Cookie 并分析签到接口（约 5～20 秒）…", "ok");
+    showMsg("urlMsg", "正在分析签到接口（约 5～20 秒）…", "ok");
     try {
       const r = await api("/api/url/detect", { url, name: ($("urlName").value || "").trim() });
       if (!r.ok) { showMsg("urlMsg", r.message || "检测失败", "err"); return; }
@@ -491,7 +535,7 @@
 
   function resetLoginBtn() {
     $("btnLoginCapture").disabled = false;
-    $("btnLoginCapture").textContent = "弹登录小窗口检测";
+    $("btnLoginCapture").textContent = "弹登录小窗口";
     $("btnLoginCancel").style.display = "none";
   }
 
@@ -501,23 +545,16 @@
     $("btnLoginCapture").disabled = true;
     $("btnLoginCapture").textContent = "小窗口运行中…";
     $("btnLoginCancel").style.display = "";
-    showMsg("urlMsg", "登录小窗口已打开！请在里面登录后稍等，软件会自动检测…", "ok");
+    showMsg("urlMsg", "登录小窗口已打开，请在里面登录后稍等，会自动检测。", "ok");
     api("/api/url/auto_login", { url, name: ($("urlName").value || "").trim() }).then((r) => {
-      if (!r.ok) {
-        showMsg("urlMsg", r.message || "启动失败", "err");
-        resetLoginBtn();
-        return;
-      }
+      if (!r.ok) { showMsg("urlMsg", r.message || "启动失败", "err"); resetLoginBtn(); return; }
       loginTaskId = r.task_id;
       if (loginPollTimer) clearInterval(loginPollTimer);
       loginPollTimer = setInterval(async () => {
         try {
           const st = await api("/api/url/auto_status?task_id=" + encodeURIComponent(loginTaskId));
           const t = st.task || {};
-          if (t.status === "running") {
-            showMsg("urlMsg", t.message || "正在检测中…", "ok");
-            return;
-          }
+          if (t.status === "running") { showMsg("urlMsg", t.message || "正在检测中…", "ok"); return; }
           clearInterval(loginPollTimer);
           loginPollTimer = null;
           resetLoginBtn();
@@ -544,10 +581,10 @@
       '<label class="cand-item' + (i === selectedCandIdx ? " sel" : "") + '" data-cand="' + i + '">' +
         '<div><input type="radio" name="cand" ' + (i === selectedCandIdx ? "checked" : "") + '/> <b>' + esc(o.method) + '</b> <code>' + esc(o.path) + '</code></div>' +
         '<div class="cand-note">' + esc(o.note || "") + '</div>' +
-        (o.sample ? '<pre>' + esc(o.sample) + '</pre>' : "") +
-      '</label>'
+        (o.sample ? '<pre>' + esc(o.sample) + "</pre>" : "") +
+      "</label>"
     )).join("") +
-    '<div class="form-row"><input class="input" id="urlSaveName" placeholder="平台显示名：' + esc(r.site_name) + '" /><button class="btn btn-primary" id="btnSaveUrl">添加这个平台</button></div>';
+    '<div class="form-row"><input class="input" id="urlSaveName" placeholder="平台名称：' + esc(r.site_name) + '" /><button class="btn btn-primary" id="btnSaveUrl">添加这个平台</button></div>';
     box.querySelectorAll("[data-cand]").forEach((el) => {
       el.onclick = () => {
         selectedCandIdx = parseInt(el.getAttribute("data-cand"), 10);
@@ -579,7 +616,7 @@
         curl, id: ($("curlId").value || "").trim(), name: ($("curlName").value || "").trim(),
       });
       if (!r.ok) return showMsg("curlMsg", r.message || "导入失败", "err");
-      showMsg("curlMsg", "已导入：" + r.recipe_id + "（密钥已入保险箱）。" + ((r.warnings || []).join("；") || ""), "ok");
+      showMsg("curlMsg", "已导入：" + r.recipe_id + "（密钥已入保险箱）", "ok");
       toast("已导入平台：" + r.recipe_id);
       await refresh();
     } catch (e) { showMsg("curlMsg", e.message, "err"); }
@@ -597,8 +634,8 @@
     $("setWebhook").value = "";
     $("setAutostart").checked = !!d.autostart;
     $("setAllowCode").checked = !!cfg.allow_local_code;
-    $("setSchedNext").textContent = (d.schedule_next && d.schedule_next.next_text)
-      ? "下次执行：" + d.schedule_next.next_text : "定时当前未开启";
+    $("setTheme").value = document.documentElement.getAttribute("data-theme") || "light";
+    $("setSchedNext").textContent = (d.schedule_next && d.schedule_next.next_text) ? "下次执行：" + d.schedule_next.next_text : "定时当前未开启";
     showMsg("setMsg", "", "");
     showMsg("setExportMsg", "", "");
     $("settingsModal").classList.add("open");
@@ -612,6 +649,7 @@
 
   async function saveSettings() {
     try {
+      const theme = $("setTheme").value;
       await api("/api/config", {
         schedule_enabled: $("setSchedEnabled").checked,
         schedule_times: ($("setSchedTimes").value || "").trim(),
@@ -620,10 +658,12 @@
         notify_mode: $("setNotifyMode").value,
         notify_type: $("setNotifyType").value,
         allow_local_code: $("setAllowCode").checked,
+        theme: theme,
       });
       const hook = ($("setWebhook").value || "").trim();
       if (hook) await api("/api/vault/set", { key: "notify.webhook", value: hook });
       await api("/api/autostart", { enabled: $("setAutostart").checked });
+      applyTheme(theme);
       toast("设置已保存");
       await refresh();
       openSettings();
@@ -639,17 +679,26 @@
       const r = await api("/api/cloud/prepare", {});
       if (!r.ok) return showMsg("setExportMsg", r.message || "生成失败", "err");
       const names = (r.secrets || []).map((s) => s.github_name).join("、");
-      showMsg("setExportMsg", "已生成：" + r.zip_path + "（" + r.recipe_count + " 个能力）。需要填写的 GitHub Secret：" + (names || "无"), "ok");
+      showMsg("setExportMsg", "已生成：" + r.zip_path + "。需要填写的 GitHub Secret：" + (names || "无"), "ok");
     } catch (e) { showMsg("setExportMsg", e.message, "err"); }
   }
 
   async function exportBundle() {
     try {
       const r = await api("/api/export", {});
-      showMsg("setExportMsg", r.ok ? "已导出：" + r.path + "（" + r.count + " 个能力）" : (r.message || "导出失败"), r.ok ? "ok" : "err");
+      showMsg("setExportMsg", r.ok ? "已导出：" + r.path : (r.message || "导出失败"), r.ok ? "ok" : "err");
     } catch (e) { showMsg("setExportMsg", e.message, "err"); }
   }
 
+  async function copyText(text, label) {
+    try { await navigator.clipboard.writeText(text); toast(label + "已复制"); }
+    catch (_) { toast("复制失败，请手动选择复制", true); }
+  }
+
+  // ---------------- 事件绑定 ----------------
+  $("modeSimple").onclick = () => setMode("simple", true);
+  $("modeAdvanced").onclick = () => setMode("advanced", true);
+  $("btnClaimAll").onclick = () => claim(null);
   $("btnAdd").onclick = openAddModal;
   $("addModalClose").onclick = closeAddModal;
   $("addModal").addEventListener("click", (e) => { if (e.target === $("addModal")) closeAddModal(); });
@@ -669,18 +718,6 @@
   $("btnSaveSettings").onclick = saveSettings;
   $("btnCloudPrepare").onclick = cloudPrepare;
   $("btnExport").onclick = exportBundle;
-
-  // ---------------- 事件绑定 ----------------
-  $("btnClaimAll").onclick = () => claim(null);
-  $("btnClearLogs").onclick = () => {
-    const logs = (state.data && state.data.logs) || [];
-    state.logsClearedCount = logs.length;
-    renderLogs(logs);
-  };
-  $("btnTheme").onclick = () => {
-    const cur = document.documentElement.getAttribute("data-theme");
-    applyTheme(cur === "dark" ? "light" : "dark");
-  };
   $("modalClose").onclick = closeModal;
   $("modalCancel").onclick = closeModal;
   $("modalOk").onclick = async () => {
@@ -688,23 +725,39 @@
     if (typeof fn === "function") await fn();
   };
   $("modal").addEventListener("click", (e) => { if (e.target === $("modal")) closeModal(); });
+  $("btnClearLogs").onclick = () => {
+    const logs = (state.data && state.data.logs) || [];
+    state.logsClearedCount = logs.length;
+    renderLogs(logs);
+  };
+  $("btnCopyMcp").onclick = () => copyText($("mcpSnippet").textContent, "MCP 配置");
+  $("btnCopyCli").onclick = () => copyText($("cliSnippet").textContent, "常用命令");
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { closeModal(); closeAddModal(); closeSettings(); }
   });
 
-  // 初始化
+  // ---------------- 初始化 ----------------
   let savedTheme = "light";
-  try { savedTheme = localStorage.getItem("sp-theme") || "light"; } catch (_) {}
+  let savedMode = "simple";
   try {
-    const urlTheme = new URLSearchParams(location.search).get("theme");
-    if (urlTheme === "dark" || urlTheme === "light") savedTheme = urlTheme;
+    savedTheme = localStorage.getItem("sp-theme") || "light";
+    savedMode = localStorage.getItem("sp-mode") || "simple";
+  } catch (_) {}
+  try {
+    const q = new URLSearchParams(location.search);
+    const qt = q.get("theme");
+    if (qt === "dark" || qt === "light") savedTheme = qt;
+    const qm = q.get("mode");
+    if (qm === "advanced" || qm === "simple") savedMode = qm;
+    const modal = q.get("modal");
+    if (modal === "add") openAddModal();
+    else if (modal === "settings") openSettings();
   } catch (_) {}
   applyTheme(savedTheme);
-  try {
-    const modalParam = new URLSearchParams(location.search).get("modal");
-    if (modalParam === "add") openAddModal();
-    else if (modalParam === "settings") openSettings();
-  } catch (_) {}
+  setMode(savedMode, false);
   refresh();
-  setInterval(() => { if (!document.hidden && !state.busy && !$("modal").classList.contains("open")) refresh(); }, 2500);
+  setInterval(() => {
+    const anyOpen = $("modal").classList.contains("open") || $("addModal").classList.contains("open") || $("settingsModal").classList.contains("open");
+    if (!document.hidden && !state.busy && !anyOpen) refresh();
+  }, 3000);
 })();

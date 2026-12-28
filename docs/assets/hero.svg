@@ -37,7 +37,7 @@
     <path d="M25 36.5l7.4 7.4 15-15.8" fill="none" stroke="#9ff0cf" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
 
-  <text x="164" y="104" fill="#f1f8f5" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="46" font-weight="800" letter-spacing="-1">SignPilot 2.0</text>
+  <text x="164" y="104" fill="#f1f8f5" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="46" font-weight="800" letter-spacing="-1">SignPilot 2.1</text>
   <text x="164" y="136" fill="#8fa6b2" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="19">个人代理行动层 · Personal Agent Action Layer</text>
 
   <text x="72" y="222" fill="#eaf4f0" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="36" font-weight="800" letter-spacing="-0.5">把会过期的 AI 价值，</text>
