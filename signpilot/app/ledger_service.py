@@ -10,6 +10,7 @@ import time
 import uuid
 from typing import List, Optional
 
+from ..core import timeutil
 from ..core.models import CLAIMED, ALREADY, FAILED, SKIPPED, DUPLICATE
 
 GENESIS = "GENESIS"
@@ -20,6 +21,7 @@ class LedgerService:
         self.storage = storage
         self.vault = vault
         self.settings = settings
+        self.registry = None
         self._report_cache = {}
         self._report_ttl = 4.0
 
@@ -38,7 +40,8 @@ class LedgerService:
     def record(self, cap, result, action: str = "claim", runner: str = "local") -> Optional[str]:
         if result.status == SKIPPED:
             return None
-        now = datetime.datetime.now()
+        offset = timeutil.resolve_offset(cap, self.settings)
+        now = timeutil.now_in(offset)
         ts = now.strftime("%Y-%m-%d %H:%M:%S")
         date_s = now.strftime("%Y-%m-%d")
         run_id = uuid.uuid4().hex[:16]
@@ -126,8 +129,8 @@ class LedgerService:
         inserted = 0
         skipped = 0
         downgraded = 0
-        today_s = datetime.date.today().isoformat()
-        now_s = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        today_s = timeutil.today_in(timeutil.resolve_offset(None, self.settings)).isoformat()
+        now_s = timeutil.now_in(timeutil.resolve_offset(None, self.settings)).strftime("%Y-%m-%d %H:%M:%S")
         valid_status = {CLAIMED, ALREADY, FAILED, "READY", "DONE", "UNVERIFIED", SKIPPED}
         sign_key = self._signing_key().encode("utf-8")
         with self.storage.connect() as conn:
@@ -140,24 +143,18 @@ class LedgerService:
                 status = str(raw.get("status") or "").strip().upper()
                 if status not in valid_status:
                     continue
-                ts = str(raw.get("ts") or "").strip()[:19] or now_s
+                cap = self.registry.get(sid) if self.registry is not None else None
+                offset = timeutil.resolve_offset(cap, self.settings)
+                raw_ts = str(raw.get("ts") or "").strip()
+                ts = timeutil.normalize_ts(raw_ts, offset) if raw_ts else now_s
                 try:
                     datetime.datetime.strptime(ts, "%Y-%m-%d %H:%M:%S")
                 except ValueError:
                     ts = now_s
-                date_s = today_s
-                raw_date = str(raw.get("date") or "").strip()[:10]
-                if raw_date:
-                    try:
-                        datetime.date.fromisoformat(raw_date)
-                        date_s = raw_date
-                    except ValueError:
-                        pass
-                if date_s == today_s and ts != now_s:
-                    try:
-                        date_s = ts[:10]
-                    except Exception:
-                        pass
+                # 以行 ts（UTC 或带时区）换算到能力偏移后的自然日为准；date 仅作 fallback
+                date_s = (timeutil.normalize_date(raw_ts, offset)
+                          or timeutil.normalize_date(raw.get("date"), offset)
+                          or today_s)
                 action = str(raw.get("action") or "claim").strip()[:20]
                 name = str(raw.get("service_name") or sid).strip()[:120]
                 ar = int(raw.get("amount_real") or 0)
@@ -241,7 +238,7 @@ class LedgerService:
     def report(self, days: int = 30, minutes_per_platform: Optional[float] = None) -> dict:
         days = max(1, min(int(days), 365))
         mpp = float(minutes_per_platform if minutes_per_platform is not None else self.settings.get("minutes_per_platform", 1.5))
-        today = datetime.date.today()
+        today = timeutil.today_in(timeutil.resolve_offset(None, self.settings))
         today_s = today.isoformat()
         cutoff = (today - datetime.timedelta(days=days - 1)).isoformat()
         cache_key = (

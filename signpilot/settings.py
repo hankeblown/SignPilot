@@ -25,6 +25,7 @@ DEFAULTS = {
     "monthly_cost": 0,
     "cloud_ledger_url": "",
     "ai_allow_local": False,           # 允许 AI 接口使用本地/内网地址（如本机 Ollama）
+    "timezone_offset": "+08:00",       # 账本自然日/{{date}} 默认 UTC 偏移（能力可用 utc_offset 覆盖）
     "disabled_builtins": [],        # 被用户停用的内置适配器 id 列表
 }
 

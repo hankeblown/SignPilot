@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
 from .errors import ManifestError
+from .timeutil import is_valid_offset
 from .. import yamlutil
 
 SCHEMA_PREFIX = "signpilot.capability/v1"
@@ -62,6 +63,11 @@ class Capability:
     @property
     def enabled(self) -> bool:
         return self.raw.get("enabled", True) is not False
+
+    @property
+    def utc_offset(self) -> str:
+        v = self.raw.get("utc_offset")
+        return str(v).strip() if is_valid_offset(v) else ""
 
     @property
     def points_value(self) -> Optional[int]:
@@ -248,6 +254,9 @@ def validate_manifest(raw: Any) -> List[str]:
         if not methods:
             errors.append("permissions.network.methods 不能为空")
 
+    if "utc_offset" in raw and raw.get("utc_offset") is not None:
+        if not is_valid_offset(raw.get("utc_offset")):
+            errors.append('utc_offset 必须为显式偏移字符串，例如 "+08:00" 或 "-05:00"')
     if runtime == "command":
         cmd = raw.get("command")
         if isinstance(cmd, list):

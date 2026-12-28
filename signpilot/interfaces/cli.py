@@ -9,6 +9,7 @@ import time
 from .. import __version__
 from ..core.errors import SignPilotError
 from ..core.manifest import load_capability_file
+from ..core import timeutil
 from ..runtime import Runtime
 from .. import yamlutil
 
@@ -246,15 +247,21 @@ def cmd_vault(args):
     return 0
 
 
-def _write_ledger_export(path: str, res: dict, signing_key: str = "") -> str:
+def _write_ledger_export(path: str, res: dict, signing_key: str = "", runtime=None) -> str:
     """把本次运行结果导出为云端账本 JSON（供桌面端 import-ledger 回传合并）。"""
-    now = time.strftime("%Y-%m-%d %H:%M:%S")
-    date_s = time.strftime("%Y-%m-%d")
+    settings = getattr(runtime, "settings", None)
+    registry = getattr(runtime, "registry", None)
+    default_offset = timeutil.resolve_offset(None, settings)
+    now = timeutil.now_in(default_offset).strftime("%Y-%m-%d %H:%M:%S")
     rows = []
     for item in res.get("results") or []:
+        sid = item.get("service_id") or ""
+        cap = registry.get(sid) if registry is not None and sid else None
+        offset = timeutil.resolve_offset(cap, settings)
+        row_now = timeutil.now_in(offset)
         rows.append({
-            "ts": now,
-            "date": date_s,
+            "ts": row_now.strftime("%Y-%m-%d %H:%M:%S"),
+            "date": row_now.strftime("%Y-%m-%d"),
             "service_id": item.get("service_id") or "",
             "service_name": item.get("name") or item.get("service_id") or "",
             "action": item.get("action") or "claim",
@@ -363,7 +370,7 @@ def cmd_run(args):
     out_path = getattr(args, "ledger_out", "") or os.environ.get("SIGNPILOT_LEDGER_OUT") or ""
     if out_path and not args.dry_run:
         try:
-            res["ledger_out"] = _write_ledger_export(out_path, res, signing_key=rt.ledger.cloud_ledger_key())
+            res["ledger_out"] = _write_ledger_export(out_path, res, signing_key=rt.ledger.cloud_ledger_key(), runtime=rt)
         except Exception as exc:
             res["ledger_out_error"] = str(exc)[:160]
     if args.json:

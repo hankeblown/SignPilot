@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from ..core.assertion import check_rule, dig, match_any_text
 from ..core.errors import HttpError, PolicyError
+from ..core import timeutil
 from .approval_service import ApprovalService
 from ..core.models import (
     ALREADY, CLAIMED, DONE, FAILED, READY, SKIPPED, UNAVAILABLE, UNVERIFIED,
@@ -23,18 +24,19 @@ from ..infra.vault import redact
 _VAR_RE = re.compile(r"\{\{\s*([a-zA-Z_][a-zA-Z0-9_.-]*)\s*\}\}")
 
 
-def render_value(node, cap, vault):
-    """模板插值：{{vault.x}} 必须通过能力的密钥 ACL；禁止未知变量。"""
+def render_value(node, cap, vault, settings=None, now=None):
+    """模板插值：{{vault.x}} 必须通过能力的密钥 ACL；{{date}} 按能力 utc_offset 计算；禁止未知变量。"""
     if isinstance(node, dict):
-        return {k: render_value(v, cap, vault) for k, v in node.items()}
+        return {k: render_value(v, cap, vault, settings, now) for k, v in node.items()}
     if isinstance(node, list):
-        return [render_value(v, cap, vault) for v in node]
+        return [render_value(v, cap, vault, settings, now) for v in node]
     if not isinstance(node, str):
         return node
 
     def lookup(expr: str):
         if expr == "date":
-            return datetime.date.today().isoformat()
+            offset = timeutil.resolve_offset(cap, settings)
+            return timeutil.today_in(offset, now=now).isoformat()
         if expr == "ts":
             return str(int(time.time()))
         if expr.startswith("vault."):
@@ -103,14 +105,14 @@ class RunService:
     # ---------- 渲染与请求 ----------
     def _build_request(self, cap, step: dict, retries: int = 0):
         method = str(step.get("method") or "GET").upper()
-        url = str(render_value(step.get("url") or "", cap, self.vault))
-        headers = render_value(step.get("headers") or {}, cap, self.vault)
+        url = str(render_value(step.get("url") or "", cap, self.vault, self.settings))
+        headers = render_value(step.get("headers") or {}, cap, self.vault, self.settings)
         json_body = None
         body = None
         if step.get("json") is not None:
-            json_body = render_value(step.get("json"), cap, self.vault)
+            json_body = render_value(step.get("json"), cap, self.vault, self.settings)
         elif step.get("body") is not None:
-            rendered = render_value(step.get("body"), cap, self.vault)
+            rendered = render_value(step.get("body"), cap, self.vault, self.settings)
             if isinstance(rendered, (dict, list)):
                 json_body = rendered
             else:
@@ -245,7 +247,7 @@ class RunService:
         try:
             cmd_raw = cap.raw.get("command")
             if isinstance(cmd_raw, list):
-                argv = [str(render_value(x, cap, self.vault)) for x in cmd_raw]
+                argv = [str(render_value(x, cap, self.vault, self.settings)) for x in cmd_raw]
                 if not argv or any(not x.strip() for x in argv):
                     return Result(FAILED, "command 能力缺少 command 字段", error_code=E_UNSUPPORTED)
             else:

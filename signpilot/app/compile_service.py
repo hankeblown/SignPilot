@@ -40,7 +40,7 @@ class CompileService:
 
     # ---------- 探测 ----------
     def _probe_status(self, cap: Capability, url: str):
-        headers = render_value(cap.request.get("headers") or {}, cap, self.vault)
+        headers = render_value(cap.request.get("headers") or {}, cap, self.vault, self.settings)
         ok, _reason = self.policy.check_url(cap, url, "GET")
         if not ok:
             return None
@@ -64,8 +64,8 @@ class CompileService:
         if not sr:
             return False, "候选缺少 status_request"
         method = str(sr.get("method") or "GET").upper()
-        url = str(render_value(sr.get("url") or "", cap2, self.vault))
-        headers = render_value(sr.get("headers") or {}, cap2, self.vault)
+        url = str(render_value(sr.get("url") or "", cap2, self.vault, self.settings))
+        headers = render_value(sr.get("headers") or {}, cap2, self.vault, self.settings)
         ok, reason = self.policy.check_url(cap2, url, method)
         if not ok:
             return False, reason
