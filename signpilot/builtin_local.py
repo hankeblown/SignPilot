@@ -23,7 +23,9 @@ class LocalAdapterBase:
 
     def __init__(self):
         self.version = "1.0"
-        self.enabled = True
+        # 本机客户端适配器只在 Windows 本机默认启用；Linux（如 GitHub Actions 云端）默认关闭，
+        # 避免云端尝试读取不存在的 Windows 客户端路径导致每次定时任务误报失败。
+        self.enabled = (os.name == "nt")
 
     def to_info(self):
         from .models import RecipeInfo

@@ -306,5 +306,17 @@ class TestNotifyPolicyAndScheduler(unittest.TestCase):
             autostart.VALUE_NAME = old_name
 
 
+class TestCrossPlatformCloud(unittest.TestCase):
+    def test_01_local_adapters_disabled_on_non_windows(self):
+        from unittest import mock
+        import signpilot.builtin_local as bl
+        with mock.patch.object(bl.os, "name", "posix"):
+            adapters = bl.builtin_adapters()
+            self.assertEqual(len(adapters), 3)
+            self.assertTrue(all(a.enabled is False for a in adapters), "Linux cloud must default-disable Windows-only local adapters")
+        with mock.patch.object(bl.os, "name", "nt"):
+            adapters = bl.builtin_adapters()
+            self.assertTrue(all(a.enabled is True for a in adapters))
+
 if __name__ == "__main__":
     unittest.main()
