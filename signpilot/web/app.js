@@ -113,26 +113,29 @@
       else chip = '<span class="chip">还没运行</span>';
       const real = s.last_status === "CLAIMED" && s.last_amount_real ? '<span class="amt-real">+' + esc(s.last_amount_real) + "</span>" : "";
       const est = s.last_status === "CLAIMED" && s.last_amount_estimated && !s.last_amount_real ? '<span class="amt-est">估算 ' + esc(s.last_amount_estimated) + "</span>" : "";
+      const isBuiltinLocal = s.runtime === "python";
       const tags = [
-        '<span class="tag trust-' + esc(s.trust) + '">' + esc(TRUST_LABEL[s.trust] || s.trust) + "</span>",
+        isBuiltinLocal ? '<span class="tag trust-builtin">免设置</span>' : '<span class="tag trust-' + esc(s.trust) + '">' + esc(TRUST_LABEL[s.trust] || s.trust) + "</span>",
         s.risk !== "low" ? '<span class="tag risk-' + esc(s.risk) + '">' + esc(RISK_LABEL[s.risk] || s.risk) + "</span>" : "",
-        s.consent ? "" : '<span class="tag warn">首次需授权</span>',
+        (!isBuiltinLocal && !s.consent && !missing.length) ? '<span class="tag warn">首次需授权</span>' : "",
         missing.length ? '<span class="tag warn">缺少 ' + missing.length + " 个密钥</span>" : "",
         s.last_verified && st === "CLAIMED" ? '<span class="tag trust-builtin">已核验</span>' : "",
       ].join("");
       const msg = missing.length
-        ? "缺少密钥：" + missing.join(", ") + " —— 用 CLI 或 MCP 填入保险箱后再运行"
+        ? "缺少登录信息：" + missing.join(", ") + " —— 点右边「填入密钥」粘贴后即可领取"
         : (s.last_message || s.description || "还没运行过，点「领取」试一下");
-      const actions = [
-        '<button class="btn btn-sm" data-act="status" data-id="' + esc(s.id) + '">查状态</button>',
-        '<button class="btn btn-sm btn-primary" data-act="claim" data-id="' + esc(s.id) + '">领取</button>',
-        s.runtime === "http" ? '<button class="btn btn-sm" data-act="heal" data-id="' + esc(s.id) + '">自愈</button>' : "",
-      ].join("");
+      const actions = missing.length
+        ? '<button class="btn btn-sm btn-primary" data-act="vault" data-id="' + esc(s.id) + '">填入密钥</button>'
+        : [
+            '<button class="btn btn-sm" data-act="status" data-id="' + esc(s.id) + '">查状态</button>',
+            '<button class="btn btn-sm btn-primary" data-act="claim" data-id="' + esc(s.id) + '">领取</button>',
+            s.runtime === "http" ? '<button class="btn btn-sm" data-act="heal" data-id="' + esc(s.id) + '">自愈</button>' : "",
+          ].join("");
       return '<div class="service' + (s.enabled ? "" : " disabled") + '">' +
         '<div class="svc-avatar">' + esc((s.name || s.id || "?").slice(0, 1).toUpperCase()) + "</div>" +
         '<div class="svc-main">' +
           '<div class="svc-title-row"><span class="svc-name">' + esc(s.name) + "</span>" + tags + "</div>" +
-          '<div class="svc-desc" title="' + esc(s.description) + '">' + esc(s.id) + " · " + esc(s.runtime) + " · " + esc((s.hosts || []).join(", ") || "无网络权限") + "</div>" +
+          '<div class="svc-desc" title="' + esc(s.description) + '">' + esc(s.id) + " · " + esc(isBuiltinLocal ? "内置适配器" : s.runtime) + " · " + esc((s.hosts || []).join(", ") || "本机登录态") + "</div>" +
           '<div class="svc-msg" title="' + esc(msg) + '">' + esc(msg) + "</div>" +
         "</div>" +
         '<div class="svc-side">' +
@@ -156,6 +159,7 @@
       } else if (act === "claim") el.onclick = () => claim([id]);
       else if (act === "status") el.onclick = () => checkStatus([id]);
       else if (act === "heal") el.onclick = () => heal(id);
+      else if (act === "vault") el.onclick = () => openVaultModal(id);
     });
   }
 
@@ -293,6 +297,47 @@
     toast(s.text, !s.ok);
   }
 
+  function openFormModal(title, desc, bodyHtml, okText, onOk) {
+    $("modalTitle").textContent = title;
+    $("modalDesc").textContent = desc || "";
+    $("modalBody").innerHTML = bodyHtml;
+    $("modalOk").textContent = okText || "确认";
+    state.modalOk = onOk;
+    $("modal").classList.add("open");
+    $("modal").setAttribute("aria-hidden", "false");
+  }
+
+  function openVaultModal(id) {
+    const s = (state.data && state.data.services || []).find((x) => x.id === id);
+    if (!s) return;
+    const keys = (s.missing_secrets && s.missing_secrets.length) ? s.missing_secrets : (s.secrets || []);
+    if (!keys.length) { toast("该能力不需要手动填写密钥"); return; }
+    const html = keys.map((k) => (
+      '<div class="field"><label>' + esc(k) + '</label>' +
+      '<input class="input" type="password" data-vkey="' + esc(k) + '" placeholder="粘贴 Cookie / Token（只保存在本机保险箱）" autocomplete="off"/></div>'
+    )).join("");
+    openFormModal(
+      s.name + " · 填入登录信息",
+      "密钥只会写入本机加密保险箱，不会出现在日志、接口返回或 AI 上下文里。",
+      html,
+      "保存密钥",
+      async () => {
+        const inputs = $("modalBody").querySelectorAll("[data-vkey]");
+        let saved = 0;
+        for (const inp of inputs) {
+          const val = (inp.value || "").trim();
+          if (!val) continue;
+          await api("/api/vault/set", { key: inp.getAttribute("data-vkey"), value: val });
+          saved += 1;
+        }
+        if (!saved) { toast("没有填写任何内容", true); return; }
+        closeModal();
+        toast("已加密保存 " + saved + " 个密钥");
+        await refresh();
+      }
+    );
+  }
+
   function openConfirm(scopes, onOk) {
     $("modalTitle").textContent = "授权确认";
     $("modalDesc").textContent = "代理将按以下范围执行动作。确认后会记住授权（高风险能力每次都会询问），可随时在授权中心撤销。";
@@ -394,6 +439,237 @@
     }
   }
 
+  // ---------------- 添加平台 ----------------
+  let lastUrlReport = null;
+  let selectedCandIdx = 0;
+  let loginPollTimer = null;
+  let loginTaskId = null;
+
+  function showMsg(id, text, kind) {
+    const el = $(id);
+    if (!el) return;
+    el.className = "inline-msg " + (kind || "");
+    el.textContent = text || "";
+  }
+
+  function openAddModal() {
+    lastUrlReport = null;
+    selectedCandIdx = 0;
+    $("urlOptions").innerHTML = "";
+    showMsg("urlMsg", "", "");
+    showMsg("curlMsg", "", "");
+    $("addModal").classList.add("open");
+    $("addModal").setAttribute("aria-hidden", "false");
+  }
+
+  function closeAddModal() {
+    $("addModal").classList.remove("open");
+    $("addModal").setAttribute("aria-hidden", "true");
+    if (loginPollTimer) { clearInterval(loginPollTimer); loginPollTimer = null; }
+  }
+
+  async function runUrlDetect() {
+    const url = ($("urlInput").value || "").trim();
+    if (!url) return showMsg("urlMsg", "先把网站地址粘贴到上面的框里。", "err");
+    $("btnUrlDetect").disabled = true;
+    $("btnUrlDetect").textContent = "正在检测…";
+    showMsg("urlMsg", "正在读取该网站登录 Cookie 并分析签到接口（约 5～20 秒）…", "ok");
+    try {
+      const r = await api("/api/url/detect", { url, name: ($("urlName").value || "").trim() });
+      if (!r.ok) { showMsg("urlMsg", r.message || "检测失败", "err"); return; }
+      lastUrlReport = r;
+      selectedCandIdx = 0;
+      showMsg("urlMsg", r.message, (r.options && r.options.length) ? "ok" : "err");
+      if (r.options && r.options.length) renderUrlOptions();
+    } catch (e) {
+      showMsg("urlMsg", "检测失败：" + e.message, "err");
+    } finally {
+      $("btnUrlDetect").disabled = false;
+      $("btnUrlDetect").textContent = "直接检测";
+    }
+  }
+
+  function resetLoginBtn() {
+    $("btnLoginCapture").disabled = false;
+    $("btnLoginCapture").textContent = "弹登录小窗口检测";
+    $("btnLoginCancel").style.display = "none";
+  }
+
+  function startLoginCapture() {
+    const url = ($("urlInput").value || "").trim();
+    if (!url) return showMsg("urlMsg", "先把网站地址粘贴到上面的框里。", "err");
+    $("btnLoginCapture").disabled = true;
+    $("btnLoginCapture").textContent = "小窗口运行中…";
+    $("btnLoginCancel").style.display = "";
+    showMsg("urlMsg", "登录小窗口已打开！请在里面登录后稍等，软件会自动检测…", "ok");
+    api("/api/url/auto_login", { url, name: ($("urlName").value || "").trim() }).then((r) => {
+      if (!r.ok) {
+        showMsg("urlMsg", r.message || "启动失败", "err");
+        resetLoginBtn();
+        return;
+      }
+      loginTaskId = r.task_id;
+      if (loginPollTimer) clearInterval(loginPollTimer);
+      loginPollTimer = setInterval(async () => {
+        try {
+          const st = await api("/api/url/auto_status?task_id=" + encodeURIComponent(loginTaskId));
+          const t = st.task || {};
+          if (t.status === "running") {
+            showMsg("urlMsg", t.message || "正在检测中…", "ok");
+            return;
+          }
+          clearInterval(loginPollTimer);
+          loginPollTimer = null;
+          resetLoginBtn();
+          if (t.status === "done" && t.result) {
+            lastUrlReport = t.result;
+            selectedCandIdx = 0;
+            showMsg("urlMsg", "检测完成：" + (t.message || ""), "ok");
+            renderUrlOptions();
+          } else {
+            showMsg("urlMsg", t.message || "未检测到结果", "err");
+          }
+        } catch (_) { /* 下一轮重试 */ }
+      }, 1500);
+    }).catch((e) => {
+      showMsg("urlMsg", "启动失败：" + e.message, "err");
+      resetLoginBtn();
+    });
+  }
+
+  function renderUrlOptions() {
+    const r = lastUrlReport;
+    const box = $("urlOptions");
+    box.innerHTML = r.options.map((o, i) => (
+      '<label class="cand-item' + (i === selectedCandIdx ? " sel" : "") + '" data-cand="' + i + '">' +
+        '<div><input type="radio" name="cand" ' + (i === selectedCandIdx ? "checked" : "") + '/> <b>' + esc(o.method) + '</b> <code>' + esc(o.path) + '</code></div>' +
+        '<div class="cand-note">' + esc(o.note || "") + '</div>' +
+        (o.sample ? '<pre>' + esc(o.sample) + '</pre>' : "") +
+      '</label>'
+    )).join("") +
+    '<div class="form-row"><input class="input" id="urlSaveName" placeholder="平台显示名：' + esc(r.site_name) + '" /><button class="btn btn-primary" id="btnSaveUrl">添加这个平台</button></div>';
+    box.querySelectorAll("[data-cand]").forEach((el) => {
+      el.onclick = () => {
+        selectedCandIdx = parseInt(el.getAttribute("data-cand"), 10);
+        renderUrlOptions();
+      };
+    });
+    $("btnSaveUrl").onclick = async () => {
+      const opt = r.options[selectedCandIdx];
+      if (!opt) return;
+      try {
+        const res = await api("/api/url/save", {
+          session_token: r.session_token, spec_id: opt.spec_id, yaml: opt.yaml,
+          name: ($("urlSaveName").value || "").trim(),
+        });
+        if (!res.ok) return showMsg("urlMsg", res.message || "保存失败", "err");
+        toast("已添加平台：" + res.recipe_id);
+        closeAddModal();
+        await refresh();
+      } catch (e) { showMsg("urlMsg", e.message, "err"); }
+    };
+  }
+
+  async function importCurl() {
+    const curl = ($("curlInput").value || "").trim();
+    if (!curl) return showMsg("curlMsg", "请先粘贴一条 cURL 命令。", "err");
+    showMsg("curlMsg", "正在解析并保存…", "ok");
+    try {
+      const r = await api("/api/import/curl", {
+        curl, id: ($("curlId").value || "").trim(), name: ($("curlName").value || "").trim(),
+      });
+      if (!r.ok) return showMsg("curlMsg", r.message || "导入失败", "err");
+      showMsg("curlMsg", "已导入：" + r.recipe_id + "（密钥已入保险箱）。" + ((r.warnings || []).join("；") || ""), "ok");
+      toast("已导入平台：" + r.recipe_id);
+      await refresh();
+    } catch (e) { showMsg("curlMsg", e.message, "err"); }
+  }
+
+  // ---------------- 设置 ----------------
+  function openSettings() {
+    const d = state.data || {};
+    const cfg = d.settings || {};
+    $("setSchedEnabled").checked = !!cfg.schedule_enabled;
+    $("setSchedTimes").value = cfg.schedule_times || cfg.schedule_time || "";
+    $("setCatchup").checked = cfg.schedule_catchup !== false;
+    $("setNotifyMode").value = cfg.notify_mode || "on_fail";
+    $("setNotifyType").value = cfg.notify_type || "custom";
+    $("setWebhook").value = "";
+    $("setAutostart").checked = !!d.autostart;
+    $("setAllowCode").checked = !!cfg.allow_local_code;
+    $("setSchedNext").textContent = (d.schedule_next && d.schedule_next.next_text)
+      ? "下次执行：" + d.schedule_next.next_text : "定时当前未开启";
+    showMsg("setMsg", "", "");
+    showMsg("setExportMsg", "", "");
+    $("settingsModal").classList.add("open");
+    $("settingsModal").setAttribute("aria-hidden", "false");
+  }
+
+  function closeSettings() {
+    $("settingsModal").classList.remove("open");
+    $("settingsModal").setAttribute("aria-hidden", "true");
+  }
+
+  async function saveSettings() {
+    try {
+      await api("/api/config", {
+        schedule_enabled: $("setSchedEnabled").checked,
+        schedule_times: ($("setSchedTimes").value || "").trim(),
+        schedule_time: (($("setSchedTimes").value || "").split(",")[0] || "09:05").trim(),
+        schedule_catchup: $("setCatchup").checked,
+        notify_mode: $("setNotifyMode").value,
+        notify_type: $("setNotifyType").value,
+        allow_local_code: $("setAllowCode").checked,
+      });
+      const hook = ($("setWebhook").value || "").trim();
+      if (hook) await api("/api/vault/set", { key: "notify.webhook", value: hook });
+      await api("/api/autostart", { enabled: $("setAutostart").checked });
+      toast("设置已保存");
+      await refresh();
+      openSettings();
+      showMsg("setMsg", "设置已保存。", "ok");
+    } catch (e) {
+      showMsg("setMsg", "保存失败：" + e.message, "err");
+    }
+  }
+
+  async function cloudPrepare() {
+    showMsg("setExportMsg", "正在生成云端配置包…", "ok");
+    try {
+      const r = await api("/api/cloud/prepare", {});
+      if (!r.ok) return showMsg("setExportMsg", r.message || "生成失败", "err");
+      const names = (r.secrets || []).map((s) => s.github_name).join("、");
+      showMsg("setExportMsg", "已生成：" + r.zip_path + "（" + r.recipe_count + " 个能力）。需要填写的 GitHub Secret：" + (names || "无"), "ok");
+    } catch (e) { showMsg("setExportMsg", e.message, "err"); }
+  }
+
+  async function exportBundle() {
+    try {
+      const r = await api("/api/export", {});
+      showMsg("setExportMsg", r.ok ? "已导出：" + r.path + "（" + r.count + " 个能力）" : (r.message || "导出失败"), r.ok ? "ok" : "err");
+    } catch (e) { showMsg("setExportMsg", e.message, "err"); }
+  }
+
+  $("btnAdd").onclick = openAddModal;
+  $("addModalClose").onclick = closeAddModal;
+  $("addModal").addEventListener("click", (e) => { if (e.target === $("addModal")) closeAddModal(); });
+  $("btnUrlDetect").onclick = runUrlDetect;
+  $("btnLoginCapture").onclick = startLoginCapture;
+  $("btnLoginCancel").onclick = async () => {
+    if (loginTaskId) { try { await api("/api/url/cancel", { task_id: loginTaskId }); } catch (_) {} }
+    if (loginPollTimer) { clearInterval(loginPollTimer); loginPollTimer = null; }
+    resetLoginBtn();
+    showMsg("urlMsg", "已取消登录小窗口。", "err");
+  };
+  $("btnImportCurl").onclick = importCurl;
+  $("btnSettings").onclick = openSettings;
+  $("settingsModalClose").onclick = closeSettings;
+  $("settingsModalCancel").onclick = closeSettings;
+  $("settingsModal").addEventListener("click", (e) => { if (e.target === $("settingsModal")) closeSettings(); });
+  $("btnSaveSettings").onclick = saveSettings;
+  $("btnCloudPrepare").onclick = cloudPrepare;
+  $("btnExport").onclick = exportBundle;
+
   // ---------------- 事件绑定 ----------------
   $("btnClaimAll").onclick = () => claim(null);
   $("btnClearLogs").onclick = () => {
@@ -412,7 +688,9 @@
     if (typeof fn === "function") await fn();
   };
   $("modal").addEventListener("click", (e) => { if (e.target === $("modal")) closeModal(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { closeModal(); closeAddModal(); closeSettings(); }
+  });
 
   // 初始化
   let savedTheme = "light";
@@ -422,6 +700,11 @@
     if (urlTheme === "dark" || urlTheme === "light") savedTheme = urlTheme;
   } catch (_) {}
   applyTheme(savedTheme);
+  try {
+    const modalParam = new URLSearchParams(location.search).get("modal");
+    if (modalParam === "add") openAddModal();
+    else if (modalParam === "settings") openSettings();
+  } catch (_) {}
   refresh();
   setInterval(() => { if (!document.hidden && !state.busy && !$("modal").classList.contains("open")) refresh(); }, 2500);
 })();

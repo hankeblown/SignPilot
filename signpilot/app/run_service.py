@@ -150,10 +150,63 @@ class RunService:
         if cap.runtime == "command":
             return self._execute_command(cap)
         if cap.runtime == "python":
+            if cap.trust == "builtin" and hasattr(cap, "run"):
+                return self._execute_builtin(cap, action)
             return Result(FAILED, "python 能力尚未启用，请使用 http 或 command", error_code=E_UNSUPPORTED)
         if action == "status":
             return self._execute_status(cap)
         return self._execute_claim(cap)
+
+    def _execute_builtin(self, cap, action: str) -> Result:
+        """执行内置本机适配器（WorkBuddy / Trae CN / Qoder CN），并做二次核验。"""
+        t0 = time.time()
+        adapter = cap.adapter
+
+        class _Ctx:
+            def __init__(self, vault):
+                self.vault = vault
+                self.config = {}
+                for s in getattr(adapter, "config_schema", []) or []:
+                    if isinstance(s, dict) and "key" in s and "default" in s:
+                        self.config[s["key"]] = s["default"]
+
+            def get(self, key, default=None):
+                return self.config.get(key, default)
+
+            def log(self, msg):
+                pass
+
+        ctx = _Ctx(self.vault)
+
+        def done(res: Result) -> Result:
+            res.duration_ms = int((time.time() - t0) * 1000)
+            return res
+
+        try:
+            if action == "status":
+                res = cap.status(ctx) if hasattr(cap, "status") else None
+                if res is None:
+                    return done(Result(SKIPPED, "该能力不支持只读状态查询"))
+                return done(res)
+            res = cap.run(ctx)
+            if res.status == CLAIMED and not res.verified and hasattr(cap, "verify"):
+                try:
+                    v = cap.verify(ctx, res)
+                    if v is not None:
+                        if v.verified and v.status in (CLAIMED, ALREADY):
+                            res.verified = True
+                            if res.amount_real == 0 and res.amount_estimated > 0:
+                                res.amount_real = res.amount_estimated
+                                res.amount_estimated = 0
+                        elif v.status == FAILED:
+                            return done(Result(FAILED, v.message or "二次核验未通过", error_code=E_VERIFY))
+                except Exception as exc:
+                    self.log(f"[{cap.name}] 二次核验跳过：{exc}", "warn")
+            return done(res)
+        except Exception as exc:
+            msg = redact(str(exc), self.vault)[:200]
+            code = E_AUTH if any(k in msg for k in ("登录", "未找到", "失效")) else E_NETWORK
+            return done(Result(FAILED, msg, error_code=code))
 
     def _execute_command(self, cap) -> Result:
         t0 = time.time()

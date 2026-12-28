@@ -65,5 +65,5 @@ class Runtime:
                 d["last_run_at"] = ""
                 d["last_error_code"] = ""
             out.append(d)
-        out.sort(key=lambda x: (not x["enabled"], x["id"]))
+        out.sort(key=lambda x: (not x["enabled"], x["runtime"] == "python", x["id"]))
         return out

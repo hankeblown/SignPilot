@@ -8,9 +8,17 @@ DEFAULTS = {
     "timeout_sec": 15,
     "minutes_per_platform": 1.5,
     "notify_mode": "on_fail",       # off | on_fail | on_new | always
-    "allow_local_code": False,      # 是否允许 command/python 本地能力
+    "notify_type": "custom",        # custom | bark | serverchan | wecom | feishu | desktop
+    "desktop_toast": True,          # 桌面弹窗/托盘气泡（仅在桌面壳中启用）
     "webhook_url": "",
+    "allow_local_code": False,      # 是否允许 command/python 本地能力
     "theme": "light",
+    "schedule_enabled": False,
+    "schedule_time": "09:05",
+    "schedule_times": "",           # 多个时间点，如 "08:30, 10:05, 20:00"
+    "schedule_catchup": True,       # 错过时间后补跑最近一次
+    "auto_exit": False,
+    "exit_delay_ms": 3000,
 }
 
 

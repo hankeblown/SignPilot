@@ -1,0 +1,234 @@
+"""桌面壳：单实例互斥 + 系统托盘 + 独立 Edge 窗口 + 后台定时 + 开机自启。
+
+业务全部在本地服务与领域引擎里；这里只负责窗口与进程生命周期。
+"""
+import ctypes
+import json
+import os
+import sys
+import threading
+import time
+import urllib.request
+
+from ..infra import edge_win
+from ..infra.notify import send_desktop_popup
+from .http_api import ApiServer
+from .scheduler import DailyScheduler
+from .tray import TrayIcon
+
+MUTEX_NAME = "SignPilot_SingleInstance_v2"
+SESSION_NAME = "session.json"
+
+
+def hide_console_window():
+    """双击 exe（无参数）时隐藏自带的控制台窗口，只保留 Edge 独立窗口与托盘。"""
+    if os.name != "nt":
+        return
+    try:
+        hwnd = ctypes.windll.kernel32.GetConsoleWindow()
+        if hwnd:
+            ctypes.windll.user32.ShowWindow(hwnd, 0)  # SW_HIDE
+    except Exception:
+        pass
+
+
+def _acquire_mutex():
+    if os.name != "nt":
+        return True
+    try:
+        k32 = ctypes.windll.kernel32
+        k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+        k32.CreateMutexW.restype = ctypes.c_void_p
+        handle = k32.CreateMutexW(None, False, MUTEX_NAME)
+        if handle and ctypes.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+            return None
+        return handle or True
+    except Exception:
+        return True
+
+
+def _session_path(runtime) -> str:
+    return os.path.join(runtime.home, SESSION_NAME)
+
+
+def wake_existing(runtime, timeout: float = 6.0) -> bool:
+    """通知已运行的实例弹出主窗口（通过 session.json 里的端口与令牌）。"""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    path = _session_path(runtime)
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            if os.path.isfile(path):
+                with open(path, encoding="utf-8") as fh:
+                    info = json.load(fh)
+                port, token = info.get("port"), info.get("token")
+                if port and token:
+                    req = urllib.request.Request(
+                        f"http://127.0.0.1:{port}/api/window/open", data=b"{}",
+                        headers={
+                            "Content-Type": "application/json",
+                            "X-SignPilot-Token": token,
+                            "Host": f"127.0.0.1:{port}",
+                        },
+                        method="POST",
+                    )
+                    with opener.open(req, timeout=3) as r:
+                        if r.status == 200:
+                            return True
+        except Exception:
+            pass
+        time.sleep(0.3)
+    return False
+
+
+def _find_edge() -> str:
+    pf = os.environ.get("PROGRAMFILES(x86)", r"C:\Program Files (x86)")
+    pf2 = os.environ.get("PROGRAMFILES", r"C:\Program Files")
+    for p in (os.path.join(pf, "Microsoft", "Edge", "Application", "msedge.exe"),
+              os.path.join(pf2, "Microsoft", "Edge", "Application", "msedge.exe"),
+              os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Edge", "Application", "msedge.exe")):
+        if p and os.path.isfile(p):
+            return p
+    return ""
+
+
+def run_desktop(runtime, background: bool = False, open_window: bool = True,
+                autorun: bool = False, port: int = 0) -> int:
+    mutex = _acquire_mutex()
+    if not mutex:
+        if not background:
+            wake_existing(runtime)
+        return 0
+
+    state = {"exit": False, "window": None, "tray": None, "scheduler": None, "srv": None}
+    lock = threading.Lock()
+    win_lock = threading.Lock()
+    profile = os.path.join(runtime.home, "edge-profile")
+    win_info = {"cdp_port": 0, "url": ""}
+
+    def app_url() -> str:
+        srv = state["srv"]
+        return f"http://127.0.0.1:{srv.port}/?token={srv.token}"
+
+    def open_main_window():
+        with win_lock:
+            if state["exit"] or not state["srv"]:
+                return
+            url = win_info["url"] or app_url()
+            if edge_win.app_window_open(win_info["cdp_port"], url):
+                edge_win.focus_app_page(win_info["cdp_port"], url)
+                return
+            edge = _find_edge()
+            if not edge:
+                import webbrowser
+                webbrowser.open(url)
+                return
+            proc, cdp_port = edge_win.launch_edge_app(edge, profile, url, app_mode=True)
+            state["window"] = proc
+            win_info["cdp_port"] = cdp_port
+            win_info["url"] = url
+
+    def run_claim(reason: str = "手动触发"):
+        runtime.runner.log(f"开始领取：{reason}")
+        res = runtime.runner.run(action="claim", confirm=False)
+        if res.get("needs_confirmation"):
+            names = "、".join(s["name"] for s in res["needs_confirmation"])
+            if state["tray"]:
+                try:
+                    state["tray"].notify_balloon("SignPilot 需要授权确认", f"{names} 首次运行需确认，请打开控制台完成授权。")
+                except Exception:
+                    pass
+        return res
+
+    def on_claim():
+        threading.Thread(target=lambda: run_claim("托盘/定时触发"), daemon=True).start()
+
+    def quit_all():
+        with lock:
+            if state["exit"]:
+                return
+            state["exit"] = True
+        try:
+            if os.path.isfile(_session_path(runtime)):
+                os.remove(_session_path(runtime))
+        except Exception:
+            pass
+        for key in ("scheduler", "tray", "srv"):
+            obj = state.get(key)
+            if obj is not None:
+                try:
+                    obj.stop()
+                except Exception:
+                    pass
+        try:
+            edge_win.cleanup_profile_browser(profile, timeout=3.0)
+        except Exception:
+            pass
+        if state["window"] is not None and state["window"].poll() is None:
+            try:
+                state["window"].terminate()
+            except Exception:
+                pass
+
+    srv = ApiServer(runtime, port=port, on_open_window=open_main_window, on_shutdown=quit_all)
+    srv.start()
+    state["srv"] = srv
+    win_info["url"] = app_url()
+    try:
+        with open(_session_path(runtime), "w", encoding="utf-8") as fh:
+            json.dump({"port": srv.port, "token": srv.token, "pid": os.getpid()}, fh)
+    except Exception:
+        pass
+
+    def desktop_notify(title, body, ok=True):
+        sent = False
+        if state["tray"] is not None:
+            try:
+                sent = bool(state["tray"].notify_balloon(title, body))
+            except Exception:
+                sent = False
+        if not sent:
+            try:
+                sent = send_desktop_popup(title, body, ok=ok)
+            except Exception:
+                sent = False
+        return sent
+
+    runtime.notifier.desktop_fn = desktop_notify
+
+    tray = TrayIcon(
+        "SignPilot · 积分领航（双击打开 / 右键菜单）",
+        on_claim=on_claim, on_open=open_main_window, on_exit=quit_all,
+        icon_path=sys.executable,
+    )
+    state["tray"] = tray
+    tray.start()
+
+    def scheduled_callback(reason: str):
+        runtime.runner.log(f"定时任务触发：{reason}")
+        threading.Thread(target=lambda: run_claim(reason), daemon=True).start()
+
+    scheduler = DailyScheduler(
+        runtime.settings.load, scheduled_callback,
+        state_file=os.path.join(runtime.home, "schedule_fired.json"),
+    )
+    state["scheduler"] = scheduler
+    scheduler.start()
+
+    if open_window and not background:
+        try:
+            open_main_window()
+        except Exception as exc:
+            runtime.runner.log(f"打开主窗口失败：{exc}", "warn")
+    if autorun:
+        time.sleep(1.0)
+        on_claim()
+
+    try:
+        while not state["exit"]:
+            time.sleep(0.8)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        quit_all()
+    return 0

@@ -7,7 +7,7 @@
   <a href="#"><img alt="Zero runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-10b981"></a>
   <a href="#-mcp-server"><img alt="MCP Native" src="https://img.shields.io/badge/MCP-native-0f172a"></a>
   <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/License-MIT-yellow"></a>
-  <a href="#-测试与质量"><img alt="Tests" src="https://img.shields.io/badge/tests-59%20passing-10b981"></a>
+  <a href="#-测试与质量"><img alt="Tests" src="https://img.shields.io/badge/tests-76%20passing-10b981"></a>
 </p>
 
 <p align="center">
@@ -67,7 +67,18 @@ python -m signpilot demo --open
 
 <p align="center"><img src="docs/assets/dashboard-dark.png" alt="SignPilot 控制台 · 深色主题" width="86%" /></p>
 
-> 控制台：真实到账 / 估算拆分、能力服务、自愈、回执账本、14 周热力图、价值报告、授权与审计、实时日志。浅色 / 深色主题一键切换。
+> 控制台：真实到账 / 估算拆分、能力服务（含免设置的内置本机适配器）、自愈、回执账本、14 周热力图、价值报告、授权与审计、实时日志。浅色 / 深色主题一键切换。
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/add-platform.png" alt="添加平台：网址自动检测 / 登录小窗口 / cURL 导入" /></td>
+    <td width="50%"><img src="docs/assets/settings.png" alt="设置：定时 / 通知 / 开机自启 / 云端配置包" /></td>
+  </tr>
+  <tr>
+    <td align="center">添加平台：网址自动检测、登录小窗口、cURL 导入</td>
+    <td align="center">设置：后台定时、通知渠道、开机自启、云端配置包</td>
+  </tr>
+</table>
 
 ---
 
@@ -75,7 +86,11 @@ python -m signpilot demo --open
 
 | 特性 | 说明 |
 |---|---|
+| **桌面应用体验** | 双击 `SignPilot.exe`：无黑窗、独立 Edge 窗口（无地址栏）、系统托盘常驻、关窗不退出、单实例唤醒；后台定时与开机自启 |
 | **MCP Server** | 6 个工具：`list_services` / `check_status` / `claim` / `vault_status` / `explain_failure` / `report`；stdio 协议，零依赖实现 |
+| **内置本机适配器** | WorkBuddy / Trae CN / Qoder CN 免设置直接领：只读本机登录态、不填 Cookie、自动二次核验 |
+| **网址自动检测** | 粘贴网址 → 读取该站 Cookie 或弹出独立登录小窗口扫码 → 分析页面/JS → 发现签到接口 → 生成带权限声明的候选 manifest |
+| **登录小窗口** | 独立 Edge profile + 官方 DevTools 协议读取 Cookie（含 HttpOnly），不碰个人浏览器，检测完成自动关闭 |
 | **能力沙箱** | 每个能力必须声明 `permissions.network.hosts`、`methods`、`secrets`、`side_effects`；越界即拒绝并写审计 |
 | **Vault 保险箱** | Windows 使用 DPAPI；其他平台使用 0600 本机密钥文件 + HMAC-SHA256 加密流 + 完整性校验；支持环境变量注入 |
 | **全链路脱敏** | 日志、错误详情、接口返回统一脱敏，覆盖保险箱文件值、环境变量密钥与 Bearer/JWT/API Key 模式 |
@@ -84,8 +99,9 @@ python -m signpilot demo --open
 | **自愈编译器** | 识别 `SCHEMA_CHANGED`（404/405）→ 探测同源候选状态接口 → 生成候选 manifest → dry-run → 人工确认后落盘 |
 | **证据账本** | SQLite 回执 + 哈希链 + HMAC 签名；幂等键去重；`signpilot ledger --verify` 可校验完整性 |
 | **授权与审计** | 首次运行 / 高风险能力必须确认；授权可随时撤销；策略拒绝、授权、自愈、密钥变更全部留审计 |
-| **本地控制台** | 随机令牌 + Host/Origin 校验 + CSP + 无 CORS；看板、热力图、价值报告、日志、自愈弹窗 |
-| **cURL 导入** | 解析 cURL → 敏感值自动抽进保险箱 → 生成可复核 manifest（带弱断言警告与 lint） |
+| **定时与通知** | 多时间点定时 + 错过补跑；Bark / Server 酱 / 企微 / 飞书 / 自定义 Webhook；托盘气泡 + 右下角提醒弹窗 |
+| **本地控制台** | 随机令牌 + Host/Origin 校验 + CSP + 无 CORS；看板、热力图、价值报告、日志、添加平台、填入密钥、设置、自愈弹窗 |
+| **cURL 导入 / 云端配置包** | cURL 敏感值自动入保险箱；一键生成 GitHub Actions 云端配置包 zip 与 Secret 名称清单 |
 | **演示平台** | 内置本地模拟站点，支持 v1 → v2 升级场景，用于 Demo 与端到端测试 |
 
 ---
@@ -136,16 +152,34 @@ AI 助手 / CLI / Web
 
 ```bash
 # 方式 A：直接以模块运行（无需安装）
+python -m signpilot                    # 桌面应用模式：托盘 + 独立 Edge 窗口 + 后台定时
 python -m signpilot demo --open        # 一键演示并打开控制台
 python -m signpilot serve --open       # 只启动控制台
 python -m signpilot mcp                # 以 MCP Server 运行（stdio）
 
 # 方式 B：安装为命令行工具
 pip install -e .
+signpilot                              # 桌面应用模式
 signpilot demo --open
 ```
 
 数据默认保存在 `~/.signpilot/`，可用 `--home <dir>` 或环境变量 `SIGNPILOT_HOME` 指定。
+
+### 桌面应用（推荐给普通用户）
+
+双击 `SignPilot.exe` 即进入桌面模式：
+
+- 自动隐藏控制台黑窗，用系统 Edge 以 `--app` 模式打开**无地址栏独立窗口**（独立 profile，不碰个人浏览器）
+- 右下角**系统托盘**常驻：右键菜单「立即领一次积分 / 打开主界面 / 彻底退出」，左键双击打开主界面
+- **关闭窗口不会退出**：自动缩到托盘继续按定时任务运行；再次双击 exe 会唤醒已有实例
+- 「设置」里可开启**开机自启**（`--background` 静默后台启动，只驻留托盘与定时器）
+
+```bash
+SignPilot.exe                    # 桌面模式（等价于 signpilot desktop）
+SignPilot.exe --background       # 后台模式：不弹窗，只驻留托盘与定时器
+SignPilot.exe --autorun          # 启动后立即领取一次
+SignPilot.exe desktop --no-window --autorun
+```
 
 ### 接入 AI 助手（MCP）
 
@@ -177,8 +211,10 @@ Claude Desktop / Trae / Cursor / 其他 MCP 客户端配置示例：
 
 | 命令 | 作用 |
 |---|---|
+| `signpilot` / `signpilot desktop` | 桌面应用模式（托盘 + 独立 Edge 窗口 + 后台定时） |
+| `signpilot --background` | 后台模式（开机自启 / 只驻留托盘与定时器） |
 | `signpilot demo --open` | 一键演示 + 打开控制台 |
-| `signpilot serve --open` | 启动本地控制台 |
+| `signpilot serve --open` | 启动本地控制台（含定时调度） |
 | `signpilot mcp` | 启动 MCP Server（stdio） |
 | `signpilot capability list` | 列出能力、信任级别、风险与缺少的密钥 |
 | `signpilot capability validate <file>` / `lint <file>` | 校验 / 安全 lint 一个 manifest |
@@ -191,6 +227,7 @@ Claude Desktop / Trae / Cursor / 其他 MCP 客户端配置示例：
 | `signpilot report --days 30` | 价值报告（真实 / 估算 / 成功率 / Streak） |
 | `signpilot heal <id>` / `heal <id> --apply` | 自愈：生成候选修复 / 确认应用 |
 | `signpilot import-curl <file>` | 从 cURL 导入能力，敏感值自动入保险箱 |
+| `signpilot export --cloud` | 生成 GitHub Actions 云端配置包（zip）与 Secret 清单 |
 | `signpilot doctor` | 自检：能力、保险箱、账本与设置 |
 
 所有 `run` / `status` / `report` / `ledger` 命令都支持 `--json`，方便脚本与 Agent 消费。
@@ -356,26 +393,38 @@ signpilot-v2/
 │   │   ├── ledger_service.py # 回执哈希链、幂等、价值报告、审计、授权
 │   │   ├── compile_service.py# 自愈编译器
 │   │   ├── capability_service.py
+│   │   ├── export_service.py # 云端配置包 / 能力包导出
 │   │   └── import_service.py # cURL 导入
+│   ├── builtin/              # 内置本机适配器
+│   │   ├── adapters.py       # WorkBuddy / Trae CN / Qoder CN
+│   │   └── crypto.py         # AES-GCM / CBC / DPAPI（纯标准库）
 │   ├── infra/                # 基础设施层
 │   │   ├── vault.py / crypto.py
 │   │   ├── http_client.py    # 禁重定向、charset、重试、SSRF 配合
 │   │   ├── storage.py        # SQLite
-│   │   ├── notify.py
+│   │   ├── notify.py         # 桌面提醒 + Bark/Server酱/企微/飞书/Webhook
+│   │   ├── url_detect.py     # 网址自动检测 / 浏览器 Cookie 读取
+│   │   ├── login_capture.py  # 登录小窗口（CDP）
+│   │   ├── cdp_client.py / edge_win.py / toast_win.py
 │   │   └── demo_platform.py  # 本地演示平台
 │   ├── interfaces/           # 接口层
 │   │   ├── mcp_server.py     # MCP（stdio）
 │   │   ├── cli.py
 │   │   ├── http_api.py       # 本地 API + 安全校验
+│   │   ├── desktop.py        # 桌面壳：托盘 / Edge 窗口 / 单实例
+│   │   ├── tray.py           # 纯 ctypes 系统托盘
+│   │   ├── scheduler.py      # 多时间点定时 + 错过补跑
+│   │   ├── autostart.py      # 开机自启（HKCU Run）
 │   │   ├── demo.py           # 一键演示
 │   │   └── web/              # 控制台（原生 HTML/CSS/JS）
 │   ├── runtime.py            # 依赖装配
 │   ├── settings.py
 │   └── yamlutil.py           # 零依赖 YAML 子集解析/序列化
-├── tests/                    # 59 个离线测试
+├── tests/                    # 76 个离线测试
 ├── examples/capabilities/    # 能力示例
-├── docs/                     # 架构、规范、快速开始、路线图、SVG 资产
-├── .github/workflows/ci.yml  # 多平台测试 + 示例校验
+├── docs/                     # 架构、规范、快速开始、路线图、截图与 SVG 资产
+├── scripts/                  # build_exe.py / exe_entry.py / check_examples.py
+├── .github/workflows/ci.yml  # 多平台测试 + 示例校验 + Demo 冒烟
 ├── pyproject.toml
 ├── LICENSE
 └── README.md
@@ -386,29 +435,31 @@ signpilot-v2/
 ## 测试与质量
 
 ```bash
-python -m unittest discover -s tests -v     # 59 个测试，全离线
+python -m unittest discover -s tests -v     # 76 个测试，全离线
 python scripts/check_examples.py            # 校验示例能力与安全 lint
 ```
 
 覆盖范围：
 
 - **领域**：YAML 往返/块标量/注释；严格断言（`True` vs `1`、`0` vs `"0"`、`all/any/not`）；manifest 校验与明文密钥 lint；策略白名单、SSRF、runtime、确认策略；cURL 导入与密钥抽取。
-- **基础设施**：Vault 往返/环境变量覆盖/密钥 ACL/篡改检测；HTTP 客户端 GBK charset、429/5xx 重试、禁重定向、超时；账本哈希链、篡改检测、幂等去重、真实/估算口径、授权与审计；通知策略。
-- **运行器**：首次确认、dry-run 无副作用、缺少密钥跳过、401 分类、断言失败、无断言不记成功、核验失败、未核验只记估算、代码能力 opt-in 与云端拒绝、授权撤销、异常时释放运行锁、错误详情脱敏。
+- **基础设施**：Vault 往返/环境变量覆盖/密钥 ACL/篡改检测；HTTP 客户端 GBK charset、429/5xx 重试、禁重定向、超时；账本哈希链、篡改检测、幂等去重、真实/估算口径、授权与审计；通知策略与渠道推断。
+- **运行器**：首次确认、dry-run 无副作用、缺少密钥跳过、401 分类、断言失败、无断言不记成功、核验失败、未核验只记估算、代码能力 opt-in 与云端拒绝、内置本机适配器执行与核验、授权撤销、异常时释放运行锁、错误详情脱敏。
 - **自愈**：失败 → 候选探测 → dry-run → 人工确认应用 → 再次领取成功 → 幂等；不可达与代码能力拒绝。
+- **桌面与平台接入**：调度器多时间点/补跑/防重复；开机自启命令与安全探测；网址自动检测（JS bundle 发现接口、生成 manifest、保存 Cookie 入保险箱）；云端配置包 zip 与导出；新 API 端点（URL 检测、cURL 导入、自启、导出、窗口打开）。
 - **接口**：MCP 握手 / 工具列表 / 工具调用 / stdio 子进程；本地 API 的令牌、Host、Origin 校验，领取确认流、自愈接口、授权撤销、设置更新；CLI Demo 与 `--json`。
 - **兼容性**：Windows 使用 DPAPI、其他平台使用 HMAC 回退；CI 在 Ubuntu 与 Windows、Python 3.9 / 3.12 上运行。
 
 ---
 
-## 2.0 相对 1.0 的变化
+## 2.1 相对 1.0 的变化
 
-- 从“桌面应用”升级为 **MCP 原生运行时**：MCP / CLI / Web 共用同一套领域引擎。
+- 从“桌面应用”升级为 **MCP 原生运行时**：MCP / CLI / Web 共用同一套领域引擎；同时把 1.0 的桌面体验补成薄壳（托盘 + 独立 Edge 窗口 + 后台定时 + 开机自启）。
 - 引入 **能力 Manifest 与策略引擎**：域名/方法/密钥/runtime 全部显式声明并强制校验。
 - 引入 **严格断言 + 二次核验 + 真实/估算拆分**，修掉“HTTP 200 即成功、估算进真实收益”的乐观判定。
 - 引入 **回执哈希链 + HMAC 签名 + 幂等键**，账本可校验、可去重。
 - 引入 **自愈编译器**：接口升级后给出候选修复，dry-run 通过后仍需人工确认。
-- 修复 1.0 的安全与可靠性问题：公共目录不再加载 `.py`、云端/本地脱敏覆盖环境变量、运行器异常不再锁死、重定向不跟随、SSRF 防护、CLI 不重复通知、非 Windows 不再使用硬编码口令。
+- 找回并升级 1.0 的平台能力：WorkBuddy / Trae CN / Qoder CN 内置本机适配器、网址自动检测、独立登录小窗口（CDP）、多时间点定时与补跑、开机自启、Bark / Server 酱 / 企微 / 飞书 / Webhook 通知、云端配置包导出。
+- 修复 1.0 的安全与可靠性问题：公共目录不再加载 `.py`、云端/本地脱敏覆盖环境变量、运行器异常不再锁死、重定向不跟随、SSRF 防护、CLI 不重复通知、非 Windows 不再使用硬编码口令、网址检测不再自动 POST 试领。
 
 ---
 
@@ -420,11 +471,15 @@ python scripts/check_examples.py            # 校验示例能力与安全 lint
 - [x] 自愈编译器 MVP（HTTP 能力）
 - [x] 本地 Web 控制台与一键 Demo
 - [x] cURL 导入与安全 lint
+- [x] 桌面壳：托盘、独立 Edge 窗口、单实例、后台定时、开机自启
+- [x] 内置本机适配器（WorkBuddy / Trae CN / Qoder CN）
+- [x] 网址自动检测与登录小窗口（CDP）
+- [x] 通知渠道（Bark / Server 酱 / 企微 / 飞书 / Webhook）
+- [x] 云端配置包导出（GitHub Actions zip）
 - [ ] 云端 Runner + 端到端加密同步（信封加密、冲突合并）
-- [ ] 浏览器登录小窗口捕获（CDP）接入自愈编译器
+- [ ] 浏览器登录小窗口捕获接入自愈编译器
 - [ ] 能力签名（Ed25519）与信任分级市场
 - [ ] 到期 / 兑换提醒与更多能力包（续期、权益、账单）
-- [ ] 通知渠道插件化（飞书 / 企微 / Bark / Server酱）
 - [ ] 团队工作区与额度看板
 
 详见 [docs/ROADMAP.md](docs/ROADMAP.md)。

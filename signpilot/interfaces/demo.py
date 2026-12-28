@@ -124,7 +124,7 @@ def run_demo(runtime, serve: bool = False, open_browser: bool = False, port: int
         print(f"[准备] 数据目录：{runtime.home}")
 
         print("\n[1/5] 用旧能力领取（Demo 积分站预期失败：接口已变更；阅读站正常成功）")
-        r1 = runtime.runner.run(action="claim", confirm=True)
+        r1 = runtime.runner.run(ids=[DEMO_ID, READER_ID], action="claim", confirm=True)
         _print_results(r1)
 
         print("\n[2/5] 自愈编译器探测新接口并 dry-run（应用候选修复）")
@@ -138,13 +138,13 @@ def run_demo(runtime, serve: bool = False, open_browser: bool = False, port: int
         print(f"  dry-run：{h['dry_run']['message']}；{h['message']}")
 
         print("\n[3/5] 应用修复后再次领取（预期成功并二次核验）")
-        r2 = runtime.runner.run(action="claim", confirm=True)
+        r2 = runtime.runner.run(ids=[DEMO_ID, READER_ID], action="claim", confirm=True)
         _print_results(r2)
 
         print("\n[4/5] 再领取一次（预期幂等命中，且账本不重复计收益）")
-        r3 = runtime.runner.run(action="claim", confirm=True)
+        r3 = runtime.runner.run(ids=[DEMO_ID, READER_ID], action="claim", confirm=True)
         _print_results(r3)
-        r4 = runtime.runner.run(action="status")
+        r4 = runtime.runner.run(ids=[DEMO_ID, READER_ID], action="status")
         _print_results(r4)
 
         print("\n[5/5] 价值报告与账本校验")

@@ -266,11 +266,20 @@ def cmd_mcp(args):
 
 def cmd_serve(args):
     from .http_api import ApiServer
+    from .scheduler import DailyScheduler
     rt = Runtime(args.home or None)
     srv = ApiServer(rt, port=args.port)
     srv.start()
-    print(f"SignPilot 控制台：{srv.url}")
-    print("按 Ctrl+C 结束。")
+    print(f"SignPilot 控制台：{srv.url}", flush=True)
+
+    def _scheduled(reason):
+        rt.runner.log(f"定时任务触发：{reason}")
+        import threading
+        threading.Thread(target=lambda: rt.runner.run(action="claim", confirm=False), daemon=True).start()
+
+    scheduler = DailyScheduler(rt.settings.load, _scheduled, state_file=os.path.join(rt.home, "schedule_fired.json"))
+    scheduler.start()
+    print("按 Ctrl+C 结束。", flush=True)
     if args.open:
         try:
             import webbrowser
@@ -283,7 +292,42 @@ def cmd_serve(args):
     except KeyboardInterrupt:
         print("\n已停止。")
     finally:
+        scheduler.stop()
         srv.stop()
+    return 0
+
+
+def cmd_desktop(args):
+    from .desktop import hide_console_window, run_desktop
+    if getattr(args, "background", False) or getattr(args, "hide_console", False):
+        hide_console_window()
+    rt = Runtime(args.home or None)
+    return run_desktop(
+        rt,
+        background=bool(getattr(args, "background", False)),
+        open_window=not getattr(args, "no_window", False),
+        autorun=bool(getattr(args, "autorun", False)),
+        port=int(getattr(args, "port", 0) or 0),
+    )
+
+
+def cmd_export(args):
+    from ..app.export_service import export_bundle, prepare_cloud_bundle
+    rt = Runtime(args.home or None)
+    if args.cloud:
+        res = prepare_cloud_bundle(rt)
+        if args.json:
+            _print_json(res)
+        else:
+            print(f"云端配置包已生成：{res['zip_path']}（{res['recipe_count']} 个能力）")
+            for s in res["secrets"]:
+                print(f"  {s['github_name']:<32} <- {s['recipe_name']} · {s['label']}（本机已填写: {'是' if s['configured'] else '否'}）")
+        return 0
+    res = export_bundle(rt, ids=[x.strip() for x in (args.ids or "").split(",") if x.strip()] or None)
+    if args.json:
+        _print_json(res)
+    else:
+        print(f"能力包已导出：{res['path']}（{res['count']} 个能力）")
     return 0
 
 
@@ -322,6 +366,8 @@ def build_parser():
     )
     p.add_argument("--home", default="", help="数据目录（默认 ~/.signpilot 或 SIGNPILOT_HOME）")
     p.add_argument("--version", action="version", version=f"SignPilot {__version__}")
+    p.add_argument("--background", action="store_true", help="后台模式（开机自启用）：不打开窗口，驻留托盘与定时器")
+    p.add_argument("--autorun", action="store_true", help="启动后立即领取一次")
     sub = p.add_subparsers(dest="cmd")
 
     sub.add_parser("init", help="初始化数据目录")
@@ -384,6 +430,18 @@ def build_parser():
     s.add_argument("--open", action="store_true", help="自动打开浏览器")
     s.add_argument("--port", type=int, default=0)
 
+    s = sub.add_parser("desktop", help="桌面应用模式：托盘 + 独立 Edge 窗口 + 后台定时")
+    s.add_argument("--background", action="store_true", help="后台模式：不打开窗口，只驻留托盘与定时器")
+    s.add_argument("--no-window", action="store_true", help="启动时不自动打开窗口")
+    s.add_argument("--autorun", action="store_true", help="启动后立即领取一次")
+    s.add_argument("--hide-console", action="store_true", help="隐藏控制台窗口")
+    s.add_argument("--port", type=int, default=0)
+
+    s = sub.add_parser("export", help="导出云端配置包 / 能力包")
+    s.add_argument("--cloud", action="store_true", help="生成 GitHub Actions 云端配置包（zip）")
+    s.add_argument("--ids", default="", help="只导出指定能力，逗号分隔")
+    s.add_argument("--json", action="store_true")
+
     s = sub.add_parser("config", help="查看或更新设置")
     s.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     return p
@@ -399,8 +457,14 @@ def main(argv=None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if not args.cmd:
-        # 无参数（例如双击 exe）：直接启动本地控制台并打开浏览器，获得桌面应用体验
-        return cmd_serve(argparse.Namespace(home=args.home, port=0, open=True))
+        # 无参数（例如双击 exe）：启动桌面壳（托盘 + 独立 Edge 窗口 + 后台定时）
+        from .desktop import hide_console_window, run_desktop
+        hide_console_window()
+        rt = Runtime(args.home or None)
+        return run_desktop(
+            rt, background=bool(args.background), open_window=not args.background,
+            autorun=bool(args.autorun),
+        )
     handlers = {
         "init": cmd_init,
         "doctor": cmd_doctor,
@@ -415,6 +479,8 @@ def main(argv=None) -> int:
         "mcp": cmd_mcp,
         "serve": cmd_serve,
         "demo": cmd_demo,
+        "desktop": cmd_desktop,
+        "export": cmd_export,
         "config": cmd_config,
     }
     fn = handlers.get(args.cmd)

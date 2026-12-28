@@ -14,8 +14,10 @@ WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 
 
 class ApiServer:
-    def __init__(self, runtime, port: int = 0):
+    def __init__(self, runtime, port: int = 0, on_open_window=None, on_shutdown=None):
         self.runtime = runtime
+        self.on_open_window = on_open_window
+        self.on_shutdown = on_shutdown
         self.token = secrets.token_urlsafe(32)
         self.httpd = None
         self.port = 0
@@ -46,6 +48,13 @@ class ApiServer:
     def state_payload(self) -> dict:
         rt = self.runtime
         rep = rt.ledger.report(days=30)
+        from .scheduler import next_run_info
+        from . import autostart
+        try:
+            auto_on = autostart.is_enabled()
+        except Exception:
+            auto_on = False
+        cfg = rt.settings.load()
         return {
             "ok": True,
             "version": __version__,
@@ -57,7 +66,9 @@ class ApiServer:
             "logs": rt.runner.logs_list()[-120:],
             "audits": rt.ledger.audits(30),
             "consents": rt.ledger.list_consents(),
-            "settings": rt.settings.load(),
+            "settings": cfg,
+            "schedule_next": next_run_info(cfg),
+            "autostart": auto_on,
             "registry_errors": rt.registry.errors(),
             "vault_status": rt.vault.status(),
         }
@@ -143,6 +154,11 @@ class ApiServer:
                     return self._json(200, {"ok": True, "rows": srv.runtime.ledger.audits(80)})
                 if path == "/api/health":
                     return self._json(200, {"ok": True, "version": __version__})
+                if path == "/api/url/auto_status":
+                    from ..infra.login_capture import get_task
+                    qs = urllib.parse.parse_qs(u.query)
+                    tid = (qs.get("task_id") or [""])[0]
+                    return self._json(200, {"ok": True, "task": get_task(tid)})
                 return self._json(404, {"ok": False, "message": "Not Found"})
 
             def do_POST(self):
@@ -203,6 +219,74 @@ class ApiServer:
                     updated = rt.settings.update(body)
                     rt.ledger.audit("user", "config.update", "", "ok", json.dumps({k: body[k] for k in body if k in updated}, ensure_ascii=False))
                     return self._json(200, {"ok": True, "settings": updated})
+                if path == "/api/autostart":
+                    from . import autostart
+                    try:
+                        st = autostart.set_enabled(bool(body.get("enabled", False)))
+                    except Exception as exc:
+                        return self._json(500, {"ok": False, "message": str(exc)[:160]})
+                    rt.ledger.audit("user", "autostart", "", "ok", f"enabled={st}")
+                    return self._json(200, {"ok": True, "enabled": st})
+                if path == "/api/url/detect":
+                    from ..infra.url_detect import detect_signin
+                    try:
+                        rep = detect_signin(rt, str(body.get("url") or ""), name_hint=str(body.get("name") or ""))
+                    except ValueError as exc:
+                        return self._json(400, {"ok": False, "message": str(exc)})
+                    return self._json(200, rep)
+                if path == "/api/url/auto_login":
+                    from ..infra.login_capture import start_auto_login
+                    try:
+                        tid = start_auto_login(rt, str(body.get("url") or ""), name_hint=str(body.get("name") or ""))
+                    except ValueError as exc:
+                        return self._json(400, {"ok": False, "message": str(exc)})
+                    return self._json(200, {"ok": True, "task_id": tid})
+                if path == "/api/url/cancel":
+                    from ..infra.login_capture import cancel_task
+                    cancel_task(str(body.get("task_id") or ""))
+                    return self._json(200, {"ok": True})
+                if path == "/api/url/save":
+                    from ..infra.url_detect import save_detected
+                    try:
+                        rid = save_detected(rt, str(body.get("session_token") or ""),
+                                            str(body.get("spec_id") or ""), str(body.get("yaml") or ""),
+                                            str(body.get("name") or ""))
+                    except ValueError as exc:
+                        return self._json(400, {"ok": False, "message": str(exc)})
+                    return self._json(200, {"ok": True, "recipe_id": rid})
+                if path == "/api/import/curl":
+                    from ..app.import_service import build_manifest_from_curl
+                    try:
+                        built = build_manifest_from_curl(
+                            str(body.get("curl") or ""), cid=str(body.get("id") or ""),
+                            name=str(body.get("name") or ""), category=str(body.get("category") or "积分"),
+                        )
+                    except ValueError as exc:
+                        return self._json(400, {"ok": False, "message": str(exc)})
+                    rt.vault.set_many(built["secrets"])
+                    saved = rt.registry.save_user(built["manifest"])
+                    rt.ledger.audit("user", "capability.import_curl", saved.id, "ok", f"{len(built['secrets'])} secrets")
+                    return self._json(200, {
+                        "ok": True, "recipe_id": saved.id, "warnings": built["warnings"],
+                        "lint": rt.registry.lint(saved),
+                    })
+                if path == "/api/cloud/prepare":
+                    from ..app.export_service import prepare_cloud_bundle
+                    return self._json(200, prepare_cloud_bundle(rt))
+                if path == "/api/export":
+                    from ..app.export_service import export_bundle
+                    ids = body.get("ids") or None
+                    return self._json(200, export_bundle(rt, ids=ids))
+                if path == "/api/window/open":
+                    if srv.on_open_window is None:
+                        return self._json(400, {"ok": False, "message": "当前不是桌面壳模式，无法打开窗口"})
+                    threading.Thread(target=srv.on_open_window, daemon=True).start()
+                    return self._json(200, {"ok": True})
+                if path == "/api/shutdown":
+                    if srv.on_shutdown is None:
+                        return self._json(400, {"ok": False, "message": "当前模式不支持退出"})
+                    threading.Thread(target=srv.on_shutdown, daemon=True).start()
+                    return self._json(200, {"ok": True})
                 return self._json(404, {"ok": False, "message": "未知接口"})
 
             # ---------- 静态资源 ----------

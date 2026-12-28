@@ -1,6 +1,7 @@
-"""通知：按策略决定是否打扰，支持控制台与自定义 Webhook。"""
+"""通知：策略过滤 + 桌面弹窗/托盘气泡 + Bark / Server酱 / 企微 / 飞书 / 自定义 Webhook。"""
 import json
 import os
+import urllib.parse
 
 from ..core.models import OK_STATUSES
 from .http_client import HttpClient
@@ -44,38 +45,99 @@ def format_summary(results: list) -> tuple:
     return title, "\n".join(lines) or "本轮没有任务"
 
 
+def infer_type(url: str, default: str = "custom") -> str:
+    u = (url or "").lower()
+    if "qyapi.weixin.qq.com" in u:
+        return "wecom"
+    if "open.feishu.cn" in u or "open.larksuite.com" in u:
+        return "feishu"
+    if "api.day.app" in u:
+        return "bark"
+    if "sctapi.ftqq.com" in u:
+        return "serverchan"
+    return default
+
+
+def send_desktop_popup(title: str, body: str, ok: bool = True) -> bool:
+    """Windows 右下角置顶提醒弹窗（纯 ctypes，无第三方依赖）。"""
+    if os.name != "nt":
+        return False
+    try:
+        from .toast_win import show_desktop_popup
+        return bool(show_desktop_popup(title, body, duration_ms=9000, ok=ok))
+    except Exception:
+        return False
+
+
 class Notifier:
     def __init__(self, settings, vault, http: HttpClient = None):
         self.settings = settings
         self.vault = vault
         self.http = http or HttpClient()
+        # 桌面壳可注入自定义提醒（例如托盘气泡）；默认 None（CLI/测试不弹窗）
+        self.desktop_fn = None
 
     def _webhook(self) -> str:
-        return str(self.settings.get("webhook_url") or os.environ.get("SIGNPILOT_WEBHOOK") or "").strip()
+        try:
+            hook = self.vault.get("notify.webhook", "")
+        except Exception:
+            hook = ""
+        return str(hook or self.settings.get("webhook_url") or os.environ.get("SIGNPILOT_WEBHOOK") or "").strip()
+
+    def _send_webhook(self, hook: str, ntype: str, title: str, body: str) -> bool:
+        if ntype == "bark":
+            base = hook.rstrip("/")
+            u = f"{base}/{urllib.parse.quote(title)}/{urllib.parse.quote(body)}?group=SignPilot"
+            r = self.http.request("GET", u, timeout=12)
+            return 200 <= r.status < 300
+        if ntype == "serverchan":
+            u = hook if hook.startswith("http") else f"https://sctapi.ftqq.com/{hook}.send"
+            data = urllib.parse.urlencode({"title": title, "desp": body}).encode("utf-8")
+            r = self.http.request("POST", u, headers={"Content-Type": "application/x-www-form-urlencoded"}, body=data, timeout=12)
+            return 200 <= r.status < 300
+        if ntype == "wecom":
+            r = self.http.request("POST", hook, json_body={"msgtype": "text", "text": {"content": title + "\n" + body}}, timeout=12)
+            return r.status == 200 and '"errcode":0' in r.text.replace(" ", "")
+        if ntype == "feishu":
+            r = self.http.request("POST", hook, json_body={"msg_type": "text", "content": {"text": title + "\n" + body}}, timeout=12)
+            return r.status == 200 and ('"code":0' in r.text.replace(" ", "") or '"StatusCode":0' in r.text.replace(" ", ""))
+        r = self.http.request("POST", hook, json_body={"title": title, "text": title + "\n" + body, "content": body}, timeout=12)
+        return 200 <= r.status < 300
 
     def notify(self, results: list, force: bool = False) -> dict:
         mode = str(self.settings.get("notify_mode") or MODE_ON_FAIL)
         if not force and not should_notify(mode, results):
             return {"sent": False, "reason": "按通知策略本次不打扰", "mode": mode}
         title, body = format_summary(results)
+        has_fail = any(r.get("status") == "FAILED" for r in results)
+        sent = {}
+        # 桌面提醒（仅桌面壳/显式注入时）
+        if self.desktop_fn is not None and self.settings.get("desktop_toast", True):
+            try:
+                sent["desktop"] = bool(self.desktop_fn(title, body, not has_fail))
+            except Exception:
+                sent["desktop"] = False
+
         hook = self._webhook()
-        sent_webhook = False
+        ntype = str(self.settings.get("notify_type") or "custom").strip().lower()
+        if ntype == "custom":
+            ntype = infer_type(hook, "custom")
         error = ""
         if hook:
             try:
-                resp = self.http.request(
-                    "POST", hook,
-                    json_body={"title": title, "text": title + "\n" + body, "content": body},
-                    timeout=10, retries=1,
-                )
-                sent_webhook = 200 <= resp.status < 300
+                sent[ntype] = self._send_webhook(hook, ntype, title, body)
             except Exception as exc:
+                sent[ntype] = False
                 error = str(exc)[:120]
+        remote_ok = any(v for k, v in sent.items() if k != "desktop")
+        desktop_ok = bool(sent.get("desktop"))
         return {
-            "sent": sent_webhook or not hook,
-            "webhook": sent_webhook,
+            "sent": bool(remote_ok or desktop_ok or not hook),
+            "webhook": bool(remote_ok),
+            "desktop": desktop_ok,
             "error": error,
             "title": title,
             "body": body,
             "mode": mode,
+            "channel": ntype,
         }

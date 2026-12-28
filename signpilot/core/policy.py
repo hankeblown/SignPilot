@@ -26,6 +26,10 @@ class PolicyEngine:
     def check_capability(self, cap: Capability, runner: str = "local") -> Tuple[bool, str]:
         if cap.runtime == "http":
             return True, ""
+        if cap.runtime == "python" and cap.trust == "builtin":
+            if runner != "local":
+                return False, "云端/远程执行器禁止本机内置适配器"
+            return True, ""
         if cap.runtime in ("command", "python"):
             if runner != "local":
                 return False, "云端/远程执行器禁止代码类能力"
@@ -77,6 +81,8 @@ class PolicyEngine:
     def needs_confirmation(self, cap: Capability, consent_granted: bool) -> bool:
         if cap.risk == "high":
             return True
+        if cap.runtime == "python" and cap.trust == "builtin":
+            return False  # 本机内置适配器只读本机登录态，无需额外授权
         if consent_granted:
             return False
         return True

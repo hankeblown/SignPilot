@@ -22,6 +22,19 @@ python -m signpilot demo --open
 python -m signpilot demo --no-serve
 ```
 
+### 桌面应用模式
+
+```bash
+python -m signpilot                 # 托盘 + 独立 Edge 窗口 + 后台定时
+python -m signpilot --background    # 后台模式（开机自启用，不弹窗）
+```
+
+双击 `SignPilot.exe` 等价于桌面模式：自动隐藏控制台、打开无地址栏的 Edge 独立窗口、右下角托盘常驻；关闭窗口不会退出，继续按定时任务运行；再次双击会唤醒已有实例。控制台内可：
+
+- 「添加平台」：粘贴网址自动检测 / 弹出登录小窗口 / 粘贴 cURL 导入
+- 「填入密钥」：缺少 Cookie/Token 的平台卡片直接弹出输入框
+- 「设置」：多时间点定时、通知渠道、开机自启、云端配置包与导出
+
 ### Windows 可执行文件（可选）
 
 ```bash

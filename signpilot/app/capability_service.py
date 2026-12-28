@@ -25,6 +25,13 @@ class CapabilityService:
     def scan(self) -> List[Capability]:
         items: Dict[str, Capability] = {}
         errors: Dict[str, str] = {}
+        # 内置本机适配器（免设置）：WorkBuddy / Trae CN / Qoder CN
+        try:
+            from ..builtin.adapters import builtin_capabilities
+            for cap in builtin_capabilities():
+                items[cap.id] = cap
+        except Exception as exc:  # 适配器加载失败不应影响 YAML 能力
+            errors["builtin_adapters"] = str(exc)
         for d in self.dirs:
             if not os.path.isdir(d):
                 continue
