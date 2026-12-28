@@ -382,7 +382,7 @@ def detect_signin(runtime, raw_url: str, name_hint: str = "", cookie_override: s
         yaml_text = yamlutil.dump_yaml(manifest)
         note = f"HTTP {info['get_code']} · 评分 {info['score']} · 方法 {info['method']}"
         if info.get("unprobed"):
-            note = f"未发送探测（写操作候选）· 方法 POST"
+            note = "未发送探测（写操作候选）· 方法 POST"
         if info["method"] == "POST":
             note += "（写操作，保存后建议先 dry-run 再领取）"
         options.append({

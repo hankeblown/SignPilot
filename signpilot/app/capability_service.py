@@ -14,8 +14,9 @@ from ..core.manifest import (
 
 
 class CapabilityService:
-    def __init__(self, dirs: List[str]):
+    def __init__(self, dirs: List[str], include_builtins: bool = True):
         self.dirs = [str(d) for d in dirs]
+        self.include_builtins = include_builtins
         self._items: Dict[str, Capability] = {}
         self._errors: Dict[str, str] = {}
         self.settings = None
@@ -37,30 +38,20 @@ class CapabilityService:
         for cap in items.values():
             if getattr(cap, "source_path", "") != "builtin":
                 continue
-            reason = ""
-            if not cap.enabled:
-                reason = "仅支持 Windows 本机" if os.name != "nt" else "已停用"
-            if cap.id in disabled:
-                cap.enabled = False
-                reason = "已在设置中停用"
-            elif os.name == "nt":
-                cap.enabled = True
-                reason = ""
-            try:
-                cap.disabled_reason = reason
-            except Exception:
-                pass
+            cap.disabled_reason = cap.unavailable_reason or ("已在设置中停用" if cap.id in disabled else "")
+            cap.enabled = not cap.disabled_reason
 
     def scan(self) -> List[Capability]:
         items: Dict[str, Capability] = {}
         errors: Dict[str, str] = {}
         # 内置本机适配器：WorkBuddy / Trae CN / Qoder CN
-        try:
-            from ..builtin.adapters import builtin_capabilities
-            for cap in builtin_capabilities():
-                items[cap.id] = cap
-        except Exception as exc:  # 适配器加载失败不应影响 YAML 能力
-            errors["builtin_adapters"] = str(exc)
+        if self.include_builtins:
+            try:
+                from ..builtin.adapters import builtin_capabilities
+                for cap in builtin_capabilities():
+                    items[cap.id] = cap
+            except Exception as exc:  # 适配器加载失败不应影响 YAML 能力
+                errors["builtin_adapters"] = str(exc)
         for d in self.dirs:
             if not os.path.isdir(d):
                 continue

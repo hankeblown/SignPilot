@@ -8,6 +8,7 @@
 - 没有任何 HTTP 端点 / MCP 工具 / CLI 参数可以在不输入确认码的情况下签发 token。
 """
 import hashlib
+import copy
 import hmac
 import secrets
 import threading
@@ -102,6 +103,17 @@ class ApprovalService:
         return {"ok": True, "approval_id": approval_id, "expires_in": int(ttl_f),
                 "reused": False, "services": list(id_list), "prompt_shown": shown}
 
+    def pending_summary(self):
+        """Resume a visible desktop prompt without issuing or revealing a code."""
+        with self._lock:
+            p = self._pending
+            now = time.time()
+            if (not p or not p.get("prompt_shown") or p["status"] != "pending"
+                    or p["exp"] <= now or p["channel"] not in ("desktop", "api", "schedule")):
+                return None
+            return {"approval_id": p["approval_id"], "expires_in": max(1, int(p["exp"] - now)),
+                    "scopes": copy.deepcopy(p["summary"])}
+
     # ---------- 确认码换一次性 token ----------
     def _confirm_locked(self, approval_id: str, code: str, now: float) -> str:
         p = self._pending
@@ -109,7 +121,7 @@ class ApprovalService:
             raise PolicyError("授权请求不存在或已失效，请重新发起")
         if p.get("status") != "pending":
             raise PolicyError("授权请求已失效，请重新发起")
-        if p["exp"] < now:
+        if p["exp"] <= now:
             p["status"] = "expired"
             p["code_hash"] = ""
             raise PolicyError("确认码已过期，请重新发起授权")

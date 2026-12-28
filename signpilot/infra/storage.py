@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS runs(
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_idem ON runs(idempotency_key) WHERE idempotency_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_runs_date ON runs(date, service_id);
+CREATE INDEX IF NOT EXISTS idx_runs_service_time ON runs(service_id, ts DESC, seq DESC);
 CREATE TABLE IF NOT EXISTS audits(
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     ts TEXT NOT NULL,

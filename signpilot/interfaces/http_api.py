@@ -44,16 +44,6 @@ class ApiServer:
         return self.port
 
     def stop(self):
-        platform = getattr(self.runtime, "_demo_platform", None)
-        if platform is not None:
-            try:
-                platform.stop()
-            except Exception:
-                pass
-            try:
-                self.runtime._demo_platform = None
-            except Exception:
-                pass
         if self.httpd:
             try:
                 self.httpd.shutdown()
@@ -67,7 +57,7 @@ class ApiServer:
         from .scheduler import next_run_info
         from . import autostart
         try:
-            auto_on = autostart.is_enabled()
+            auto_on = not rt.demo and autostart.is_enabled()
         except Exception:
             auto_on = False
         cfg = rt.settings.load()
@@ -75,6 +65,8 @@ class ApiServer:
             "ok": True,
             "version": __version__,
             "active": rt.runner.active,
+            "demo": rt.demo,
+            "pending_approval": rt.approvals.pending_summary(),
             "services": rt.state_services(),
             "stats": rep,
             "heatmap": rep["heatmap"],
@@ -189,10 +181,7 @@ class ApiServer:
                 if path == "/app.js":
                     return self._static("app.js", "application/javascript; charset=utf-8")
                 if path == "/favicon.ico":
-                    self.send_response(204)
-                    self.send_header("Content-Length", "0")
-                    self.end_headers()
-                    return
+                    return self._static("favicon.ico", "image/vnd.microsoft.icon")
                 if path == "/api/state":
                     return self._json(200, srv.state_payload())
                 if path == "/api/ledger":
@@ -241,16 +230,17 @@ class ApiServer:
             def _post(self, path, body):
                 rt = srv.runtime
                 if path == "/api/claim":
-                    ids = body.get("ids") or None
+                    ids = body.get("ids")
                     # API 通道不接受 confirm 布尔值；人类确认只能通过桌面弹窗的 6 位确认码（approval_code）
                     res = rt.runner.run(ids=ids, action="claim",
                                         dry_run=bool(body.get("dry_run", False)),
                                         channel="api",
+                                        approval_id=str(body.get("approval_id") or ""),
                                         approval_token=str(body.get("approval_token") or ""),
                                         approval_code=str(body.get("approval_code") or ""))
                     return self._json(200, res)
                 if path == "/api/status":
-                    ids = body.get("ids") or None
+                    ids = body.get("ids")
                     res = rt.runner.run(ids=ids, action="status")
                     return self._json(200, res)
                 if path == "/api/heal":
@@ -265,20 +255,22 @@ class ApiServer:
                     enabled = bool(body.get("enabled", True))
                     if getattr(cap, "source_path", "") == "builtin":
                         # 内置适配器不能走 save_user（python/builtin 不满足 YAML 校验），改存 settings.disabled_builtins
-                        if not enabled and os.name != "nt":
-                            return self._json(400, {"ok": False, "message": "本机适配器仅支持 Windows"})
+                        if cap.unavailable_reason:
+                            return self._json(400, {"ok": False, "message": cap.unavailable_reason})
                         disabled = [str(x) for x in (rt.settings.get("disabled_builtins", []) or [])]
                         if enabled:
                             disabled = [x for x in disabled if x != cid]
                         elif cid not in disabled:
                             disabled.append(cid)
                         rt.settings.update({"disabled_builtins": disabled})
+                        rt.runner.board.forget(cid)
                         rt.registry.scan()
                         rt.ledger.audit("user", "capability.toggle", cid, "ok", f"enabled={enabled}")
                         return self._json(200, {"ok": True})
                     raw = dict(cap.raw)
                     raw["enabled"] = enabled
                     rt.registry.save_user(raw)
+                    rt.runner.board.forget(cid)
                     rt.ledger.audit("user", "capability.toggle", cid, "ok", f"enabled={enabled}")
                     return self._json(200, {"ok": True})
                 if path == "/api/service/delete":
@@ -293,6 +285,7 @@ class ApiServer:
                         return self._json(400, {"ok": False, "message": "内置适配器不能删除，可在高级模式中停用"})
                     removed = rt.registry.remove_user(cid)
                     if removed:
+                        rt.runner.board.forget(cid)
                         rt.ledger.revoke_consent(cid)
                         rt.ledger.audit("user", "capability.delete", cid, "ok", "")
                     return self._json(200, {"ok": True, "removed": removed})
@@ -310,6 +303,9 @@ class ApiServer:
                     if not key or not value:
                         return self._json(400, {"ok": False, "message": "key 与 value 均不能为空"})
                     rt.vault.set(key, value)
+                    for cap in rt.registry.list():
+                        if key in cap.secrets:
+                            rt.runner.board.forget(cap.id)
                     rt.ledger.audit("user", "vault.set", key, "ok", "已更新密钥（不记录值）")
                     return self._json(200, {"ok": True})
                 if path == "/api/consent/revoke":
@@ -335,6 +331,8 @@ class ApiServer:
                                     json.dumps({k: patch[k] for k in patch if k in updated and k != "webhook_url"}, ensure_ascii=False))
                     return self._json(200, {"ok": True, "settings": updated})
                 if path == "/api/autostart":
+                    if rt.demo:
+                        return self._json(400, {"ok": False, "message": "演示环境不能修改系统开机自启"})
                     from . import autostart
                     try:
                         st = autostart.set_enabled(bool(body.get("enabled", False)))

@@ -37,6 +37,15 @@ class LedgerService:
         return key
 
     # ---------- 写入回执 ----------
+    @staticmethod
+    def _prior_reward(conn, sid, day, status):
+        # 已领状态不能占用后续真实领取的金额。兼容旧版本使用不同本地 / 云端幂等键的记录。
+        return conn.execute(
+            "SELECT status FROM runs WHERE service_id=? AND date=? AND action='claim' AND verified=1 "
+            "AND (status='CLAIMED' OR (status='ALREADY' AND ?='ALREADY')) LIMIT 1",
+            (sid, day, status),
+        ).fetchone()
+
     def record(self, cap, result, action: str = "claim", runner: str = "local") -> Optional[str]:
         if result.status == SKIPPED:
             return None
@@ -52,14 +61,14 @@ class LedgerService:
         message = result.message or ""
         idem = None
 
-        if status in (CLAIMED, ALREADY) and verified:
-            idem = hashlib.sha256(f"{cap.id}|claim|{date_s}".encode("utf-8")).hexdigest()
+        if action == "claim" and status in (CLAIMED, ALREADY) and verified:
+            idem = hashlib.sha256(f"{cap.id}|claim|{date_s}|{status}".encode("utf-8")).hexdigest()
 
         with self.storage.connect() as conn:
+            # Serialize receipt-head reads with writes from other CLI / desktop processes.
+            conn.execute("BEGIN IMMEDIATE")
             if idem:
-                existing = conn.execute(
-                    "SELECT id, status FROM runs WHERE idempotency_key=?", (idem,)
-                ).fetchone()
+                existing = self._prior_reward(conn, cap.id, date_s, status)
                 if existing:
                     status = DUPLICATE
                     ar = 0
@@ -134,6 +143,7 @@ class LedgerService:
         valid_status = {CLAIMED, ALREADY, FAILED, "READY", "DONE", "UNVERIFIED", SKIPPED}
         sign_key = self._signing_key().encode("utf-8")
         with self.storage.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             for raw in rows or []:
                 if not isinstance(raw, dict):
                     continue
@@ -173,7 +183,9 @@ class LedgerService:
                 idem = hashlib.sha256(
                     f"cloud|{sid}|{date_s}|{action}|{status}|{ar}|{ae}".encode("utf-8")
                 ).hexdigest()
-                if conn.execute("SELECT 1 FROM runs WHERE idempotency_key=?", (idem,)).fetchone():
+                daily_reward = verified and action == "claim" and status in (CLAIMED, ALREADY)
+                if ((daily_reward and self._prior_reward(conn, sid, date_s, status))
+                        or conn.execute("SELECT 1 FROM runs WHERE idempotency_key=?", (idem,)).fetchone()):
                     skipped += 1
                     continue
                 run_id = "c" + uuid.uuid4().hex[:15]
@@ -228,11 +240,31 @@ class LedgerService:
         return [dict(r) for r in rows]
 
     def last_by_service(self) -> dict:
-        out = {}
-        for r in self.recent(500):
-            if r["service_id"] not in out:
-                out[r["service_id"]] = r
-        return out
+        with self.storage.connect() as conn:
+            ids = [r[0] for r in conn.execute("SELECT DISTINCT service_id FROM runs")]
+        return self.daily_receipts(dict.fromkeys(ids))[0]
+
+    def daily_receipts(self, dates: dict):
+        """Use event time, not import order. Repeats and later errors cannot erase a receipt."""
+        latest, proofs = {}, {}
+        with self.storage.connect() as conn:
+            for sid, day in dates.items():
+                row = conn.execute(
+                    "SELECT * FROM runs WHERE service_id=? AND action='claim' "
+                    "ORDER BY ts DESC, seq DESC LIMIT 1", (sid,)
+                ).fetchone()
+                if not row:
+                    continue
+                latest[sid] = dict(row)
+                if day:
+                    proof = conn.execute(
+                        "SELECT status, amount_real, ts FROM runs WHERE service_id=? AND date=? "
+                        "AND action='claim' AND verified=1 AND status IN ('CLAIMED','ALREADY','DONE') "
+                        "ORDER BY (status='CLAIMED') DESC, ts DESC, seq DESC LIMIT 1", (sid, day)
+                    ).fetchone()
+                    if proof:
+                        proofs[sid] = dict(proof)
+        return latest, proofs
 
     # ---------- 报告 ----------
     def report(self, days: int = 30, minutes_per_platform: Optional[float] = None) -> dict:
@@ -253,7 +285,18 @@ class LedgerService:
         with self.storage.connect() as conn:
             rows = [dict(r) for r in conn.execute("SELECT * FROM runs ORDER BY seq DESC").fetchall()]
 
-        valid = [r for r in rows if r["status"] not in (DUPLICATE, SKIPPED)]
+        # 旧账本可能同时含本地和云端的已核验领取。仅在读报告时去重，不改历史回执。
+        seen = set()
+        valid = []
+        for r in rows:
+            if r["status"] in (DUPLICATE, SKIPPED):
+                continue
+            if r["action"] == "claim" and r["verified"] and r["status"] == CLAIMED:
+                key = (r["service_id"], r["date"])
+                if key in seen:
+                    continue
+                seen.add(key)
+            valid.append(r)
 
         def real_of(rs):
             return sum(int(r["amount_real"] or 0) for r in rs if r["status"] == CLAIMED and r["verified"])

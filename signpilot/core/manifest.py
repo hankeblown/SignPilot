@@ -254,6 +254,18 @@ def validate_manifest(raw: Any) -> List[str]:
         if not methods:
             errors.append("permissions.network.methods 不能为空")
 
+    if "refresh_at" in raw and not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", str(raw["refresh_at"])):
+        errors.append('refresh_at 必须为 "HH:MM"，例如 "10:00"')
+    sr = raw.get("status_request")
+    if isinstance(sr, dict) and "quota" in sr:
+        spec = sr["quota"]
+        if not isinstance(spec, dict) or not isinstance(spec.get("remaining"), str) or not spec["remaining"].strip():
+            errors.append("status_request.quota.remaining 必须是余额字段路径")
+        else:
+            if "limit" in spec and (not isinstance(spec["limit"], str) or not spec["limit"].strip()):
+                errors.append("status_request.quota.limit 必须是额度上限字段路径")
+            if "unit" in spec and (not isinstance(spec["unit"], str) or not 1 <= len(spec["unit"].strip()) <= 16):
+                errors.append("status_request.quota.unit 必须是 1 至 16 字的单位")
     if "utc_offset" in raw and raw.get("utc_offset") is not None:
         if not is_valid_offset(raw.get("utc_offset")):
             errors.append('utc_offset 必须为显式偏移字符串，例如 "+08:00" 或 "-05:00"')

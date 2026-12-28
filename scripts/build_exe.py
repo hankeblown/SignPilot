@@ -22,6 +22,33 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def windows_version_file() -> str:
+    """Use the same version in Windows Explorer, the CLI and the dashboard."""
+    sys.path.insert(0, ROOT)
+    from signpilot import __version__
+
+    version = tuple(map(int, __version__.split("."))) + (0,)
+    path = os.path.join(ROOT, "build", "SignPilot-version.txt")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(f"""VSVersionInfo(
+  ffi=FixedFileInfo(filevers={version}, prodvers={version}, mask=0x3f, flags=0,
+                    OS=0x40004, fileType=1, subtype=0, date=(0,0)),
+  kids=[
+    StringFileInfo([StringTable("040904B0", [
+      StringStruct("FileDescription", "SignPilot"),
+      StringStruct("FileVersion", "{__version__}"),
+      StringStruct("InternalName", "SignPilot"),
+      StringStruct("OriginalFilename", "SignPilot.exe"),
+      StringStruct("ProductName", "SignPilot"),
+      StringStruct("ProductVersion", "{__version__}")
+    ])]),
+    VarFileInfo([VarStruct("Translation", [1033, 1200])])
+  ]
+)""")
+    return path
+
+
 def main() -> int:
     try:
         import PyInstaller  # noqa: F401
@@ -35,6 +62,8 @@ def main() -> int:
     cmd = [
         sys.executable, "-m", "PyInstaller",
         "--noconfirm", "--clean", "--onefile", "--console",
+        *(["--icon", os.path.join(web_dir, "favicon.ico"), "--version-file", windows_version_file()]
+          if os.name == "nt" else []),
         f"--name={name}",
         "--paths", ROOT,
         "--add-data", f"{web_dir}{sep}signpilot/web",

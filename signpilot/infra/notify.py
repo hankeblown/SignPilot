@@ -1,5 +1,4 @@
 """通知：策略过滤 + 桌面弹窗/托盘气泡 + Bark / Server酱 / 企微 / 飞书 / 自定义 Webhook。"""
-import json
 import os
 import urllib.parse
 

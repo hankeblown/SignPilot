@@ -12,7 +12,6 @@ from signpilot.core.assertion import check_rule, dig, match_any_text, strict_equ
 from signpilot.core.errors import ManifestError  # noqa: E402
 from signpilot.core.manifest import Capability, lint_capability, validate_manifest  # noqa: E402
 from signpilot.core.policy import PolicyEngine  # noqa: E402
-from signpilot.settings import Settings  # noqa: E402
 
 
 class TestYaml(unittest.TestCase):

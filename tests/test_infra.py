@@ -11,7 +11,7 @@ from signpilot.core.errors import HttpError, VaultError, VaultPermissionError  #
 from signpilot.core.models import CLAIMED, ALREADY, FAILED, Result  # noqa: E402
 from signpilot.infra.http_client import HttpClient  # noqa: E402
 from signpilot.infra.notify import Notifier, should_notify  # noqa: E402
-from signpilot.infra.vault import Vault, redact  # noqa: E402
+from signpilot.infra.vault import redact  # noqa: E402
 
 
 class FakeCap:

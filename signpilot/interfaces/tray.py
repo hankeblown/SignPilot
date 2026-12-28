@@ -1,5 +1,6 @@
 """纯 ctypes Windows 系统托盘图标（无第三方依赖）：支持左键双击打开主界面，右键菜单（立即领取/打开界面/退出）。"""
 import ctypes
+import os
 import threading
 
 from ..core.wincompat import WINFUNCTYPE, wintypes
@@ -56,7 +57,6 @@ def _setup_prototypes():
     _user32.GetCursorPos.restype = wintypes.BOOL
 
 
-import os
 _setup_prototypes()
 
 
@@ -131,8 +131,6 @@ class TrayIcon:
         _user32 = ctypes.windll.user32
         shell32 = ctypes.windll.shell32
         k32 = ctypes.windll.kernel32
-
-        WM_USER_CREATE = WM_APP + 99
 
         def handle_msg(hwnd, msg, wparam, lparam):
             if msg == WM_TRAY:

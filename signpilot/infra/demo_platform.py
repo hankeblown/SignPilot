@@ -103,7 +103,8 @@ class DemoPlatform:
                         "code": 0,
                         "checked_in": checked,
                         "msg": "今日已签到" if checked else "今日未签到",
-                        "data": {"credits": DEMO_CREDITS, "checked_in": checked},
+                        "data": {"credits": DEMO_CREDITS, "checked_in": checked,
+                                 "remaining": DEMO_CREDITS if checked else 0, "limit": 100},
                     })
                 if self.path == "/api/admin/state":
                     return self._send(200, state.snapshot())

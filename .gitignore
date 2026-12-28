@@ -15,6 +15,7 @@ env/
 .ruff_cache/
 .coverage
 htmlcov/
+output/playwright/
 
 # SignPilot local data (never commit secrets or ledgers)
 .signpilot/

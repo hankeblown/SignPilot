@@ -5,39 +5,69 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light dark" />
   <title>SignPilot</title>
+  <link rel="icon" href="/favicon.ico" type="image/vnd.microsoft.icon" />
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body data-mode="simple">
   <header class="topbar">
     <div class="brand">
-      <div class="logo" aria-hidden="true">
-        <svg viewBox="0 0 32 32" width="22" height="22" fill="none">
-          <path d="M16 3 26.5 8v7.6c0 5.9-4.3 10.4-10.5 12.4C9.8 26 5.5 21.5 5.5 15.6V8L16 3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-          <path d="M11 16.2l3.4 3.4 6.8-7.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-      </div>
+      <svg class="logo" viewBox="0 0 36 36" aria-hidden="true" fill="currentColor">
+        <path d="M2.8 17.6 31.1 4.3c1.2-.6 2.3.6 1.8 1.8L21.2 32.2c-.5 1.2-2.2 1.2-2.7 0L14.6 22l10.6-10.6-13.5 9.1-8.7-.6c-1.2-.1-1.5-1.8-.2-2.3Z"/>
+        <path d="m4 27 6-3.9M8 31l4-4.2" stroke="currentColor" stroke-linecap="round" stroke-width="2.4"/>
+      </svg>
       <span class="brand-name">SignPilot</span>
-      <span class="brand-ver" id="verBadge">v2.1</span>
+      <span class="demo-label" id="demoNotice" title="独立模拟环境，不计入正式账本" hidden>演示</span>
     </div>
     <div class="topbar-actions">
-      <div class="segmented" role="tablist" aria-label="界面模式">
-        <button class="seg-btn active" id="modeSimple" role="tab" aria-selected="true">简单</button>
-        <button class="seg-btn" id="modeAdvanced" role="tab" aria-selected="false">高级</button>
+      <div class="segmented" role="group" aria-label="界面模式">
+        <button class="seg-btn" id="modeSimple" aria-pressed="true">简洁</button>
+        <button class="seg-btn" id="modeAdvanced" aria-pressed="false">高级</button>
       </div>
       <button class="icon-btn" id="btnSettings" title="设置" aria-label="设置">
-        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="3.2"/>
-          <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10 3a2 2 0 0 1 4 0c.35 1.6 2 2.3 3.35 1.5a2 2 0 0 1 2.8 2.8c-.9 1.5-.1 3.1 1.45 3.5a2 2 0 0 1 0 3.8c-1.55.35-2.25 2-1.45 3.35a2 2 0 0 1-2.8 2.8C16 20 14.3 20.65 14 22a2 2 0 0 1-4 0c-.3-1.35-2-2-3.35-1.25a2 2 0 0 1-2.8-2.8c.8-1.35.1-3-1.45-3.35a2 2 0 0 1 0-3.8c1.55-.4 2.35-2 1.45-3.5a2 2 0 0 1 2.8-2.8C8 5.3 9.65 4.6 10 3Z" transform="translate(1.2 .6) scale(.9)"/>
+          <circle cx="12" cy="12" r="3.4"/>
         </svg>
       </button>
-      <button class="btn btn-primary" id="btnClaimAll">一键领取</button>
     </div>
   </header>
 
   <main class="wrap">
-    <section class="summary">
+    <div class="notice" id="connectionNotice" role="alert" hidden></div>
+    <div class="notice approval-note" id="approvalNote" hidden>
+      <span id="pendingText"></span>
+      <button class="btn btn-sm" id="resumeApproval">继续授权</button>
+    </div>
+    <section class="overview" aria-label="今日概览">
+      <div class="overview-main">
+        <div class="progress-ring" id="progressRing" role="progressbar" aria-label="今日已完成" aria-valuemin="0">
+          <span id="progressCount">—</span>
+        </div>
+        <div class="overview-title">
+          <h1 id="todayTitle">今日领取</h1>
+          <div class="overview-meta">
+            <time id="localDate"></time>
+            <button id="scheduleLink" title="定时按电脑本地时间运行，点击设置">
+              <svg width="15" height="15" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+              <span id="scheduleText">定时设置</span>
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="overview-actions">
+        <button class="btn" id="btnCheck" disabled>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 7M20 4v7h-7"/></svg>
+          <span>刷新状态</span>
+        </button>
+        <button class="btn btn-primary" id="btnClaimAll" disabled>
+          <span id="claimLabel">领取待办</span>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
+        </button>
+      </div>
+    </section>
+    <section class="summary advanced-only">
       <div class="summary-main">
-        <div class="summary-label">今日到账</div>
+        <div class="summary-label">今日到账数值合计</div>
         <div class="summary-value" id="todayReal">+0</div>
         <div class="summary-sub" id="todaySub">只统计已核验的到账</div>
       </div>
@@ -59,58 +89,40 @@
       </div>
     </section>
 
-    <section class="card onboard simple-only" id="onboard" style="display:none;">
-      <div class="card-head">
-        <div>
-          <h2>3 步开始使用</h2>
-          <p class="card-desc">跟着做一次，之后可以完全交给后台自动运行。</p>
+    <section class="platform-card" aria-label="额度看板">
+      <div class="board-tools">
+        <div id="filters" aria-label="筛选平台" role="group">
+          <button data-filter="active" aria-pressed="true">已启用</button>
+          <button data-filter="todo" aria-pressed="false">待处理</button>
+          <button data-filter="done" aria-pressed="false">已完成</button>
+          <button data-filter="off" aria-pressed="false">已停用</button>
         </div>
-        <button class="link-btn" id="btnOnboardClose">不再显示</button>
-      </div>
-      <div class="onboard-steps">
-        <div class="ob-step" data-step="1">
-          <div class="ob-num">1</div>
-          <div class="ob-main"><div class="ob-title">扫描本机 AI 工具</div><div class="ob-desc">识别已装的 Trae / Qoder / Cursor 等，免填 Cookie</div></div>
-          <button class="btn btn-sm" id="ob1">扫描本机</button>
-        </div>
-        <div class="ob-step" data-step="2">
-          <div class="ob-num">2</div>
-          <div class="ob-main"><div class="ob-title">添加平台或填入登录信息</div><div class="ob-desc">粘贴网址自动检测，或直接给已有平台填入 Cookie</div></div>
-          <button class="btn btn-sm" id="ob2">添加平台</button>
-        </div>
-        <div class="ob-step" data-step="3">
-          <div class="ob-num">3</div>
-          <div class="ob-main"><div class="ob-title">一键领取，并在设置里开启定时</div><div class="ob-desc">关闭窗口后仍会在托盘后台运行</div></div>
-          <button class="btn btn-sm" id="ob3">一键领取</button>
-        </div>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="card-head">
-        <div>
-          <h2>我的平台</h2>
-          <p class="card-desc" id="svcDesc">免设置的内置平台可以直接领取；其他平台填入登录信息后即可领取。</p>
-        </div>
-        <div class="card-head-actions">
-          <span class="muted" id="svcCount"></span>
-          <button class="btn btn-sm btn-ghost" id="btnDemo" title="使用本地模拟平台演示完整流程；数据写入隔离目录，不计入真实账本">试用演示（模拟数据）</button>
-          <button class="btn btn-sm" id="btnScanAgents">扫描本机</button>
-          <button class="btn btn-sm" id="btnAdd">添加平台</button>
+        <div class="platform-tools">
+          <button class="text-action" id="btnScanAgents" title="扫描本机" aria-label="扫描本机">
+            <svg viewBox="0 0 24 24" fill="none" width="17" height="17" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M4 12h16"/></svg>
+            <span>扫描本机</span>
+          </button>
+          <button class="text-action" id="btnAdd" title="添加平台" aria-label="添加平台">
+            <svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
+            <span>添加平台</span>
+          </button>
         </div>
       </div>
       <div id="serviceList" class="service-list"></div>
+      <span class="sr-only" id="svcCount" aria-live="polite"></span>
     </section>
 
-    <section class="card">
-      <div class="card-head">
-        <div>
-          <h2>最近记录</h2>
-          <p class="card-desc">每一次领取都会留下可验证的回执。</p>
-        </div>
+    <section class="records" aria-label="最近记录">
+      <button class="fold simple-only" id="toggleRecent" aria-expanded="false" aria-controls="recentSimple">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2-5.7L3 9M3 4v5h5m4-2v5l3 2"/></svg>
+        最近记录<span id="recentCount"></span>
+        <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <div id="recentSimple" class="recent-list simple-only" hidden></div>
+      <div class="card-head advanced-only">
+        <div><h2>领取记录</h2><p class="card-desc">只读查询不写入账本。不同平台的数值合计仅供参考。</p></div>
         <span class="muted" id="ledgerCount"></span>
       </div>
-      <div id="recentSimple" class="recent-list simple-only"></div>
       <div class="table-wrap advanced-only">
         <table class="ledger">
           <thead>
@@ -163,7 +175,16 @@
       <div id="logBox" class="log-box"></div>
     </section>
 
-    <footer class="footer">数据只保存在本机 · 密钥经加密保险箱保护 · <span id="aboutVer">SignPilot v2.5.2</span> · <a href="https://github.com/hankeblown/SignPilot/releases" target="_blank" rel="noopener noreferrer">Releases</a></footer>
+    <footer class="footer">
+      <div class="footer-left">
+        <a id="aboutVer" href="https://github.com/hankeblown/SignPilot/releases" target="_blank" rel="noopener noreferrer">SignPilot</a>
+        <span id="demoFoot" hidden>模拟数据不计入正式账本</span>
+      </div>
+      <div class="footer-actions">
+        <button class="link-btn" id="btnDemo">试用演示</button>
+        <button class="link-btn" id="btnGuide">使用指南</button>
+      </div>
+    </footer>
   </main>
 
   <!-- 通用弹窗：授权确认 / 填入密钥 / 自愈 / 查看 YAML -->
@@ -303,8 +324,8 @@
           <label class="check-row"><input type="checkbox" id="setAutostart" /> 开机自动启动（后台托盘模式，静默不弹窗）</label>
           <label class="check-row advanced-only"><input type="checkbox" id="setAllowCode" /> 允许本地 command / python 能力（高风险，默认关闭）</label>
           <label class="check-row advanced-only"><input type="checkbox" id="setAutoExit" /> 领完后自动退出（桌面模式，全部成功时倒计时退出）</label>
-          <div class="form-row advanced-only">
-            <select class="input" id="setTheme">
+          <div class="form-row">
+            <select class="input" id="setTheme" aria-label="界面主题">
               <option value="light">浅色主题</option>
               <option value="dark">深色主题</option>
             </select>

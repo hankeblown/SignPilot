@@ -10,7 +10,7 @@ from .. import __version__
 from ..core.errors import SignPilotError
 from ..core.manifest import load_capability_file
 from ..core import timeutil
-from ..runtime import Runtime
+from ..runtime import Runtime, default_home
 from .. import yamlutil
 
 
@@ -43,11 +43,23 @@ def _print_json(obj):
     print(json.dumps(obj, ensure_ascii=False, indent=2))
 
 
+def _selected_ids(value):
+    # An omitted filter selects enabled platforms. An explicit empty filter selects none.
+    return None if value is None else [x.strip() for x in value.split(",") if x.strip()]
+
+
 def _print_results(res: dict):
+    if not res.get("ok") and res.get("message") and not res.get("needs_confirmation"):
+        print(res["message"])
     for item in res.get("results") or []:
         amt = f" · 真实 +{item['amount_real']}" if item.get("amount_real") else ""
         est = f" · 估算 {item['amount_estimated']}" if item.get("amount_estimated") else ""
-        print(f"[{item['status']:<10}] {item['name']}：{item['message']}{amt}{est}")
+        quota = (item.get("extra") or {}).get("quota")
+        balance = ""
+        if quota is not None:
+            limit = f" / {quota['limit']}" if quota.get("limit") is not None else ""
+            balance = f" · 剩余 {quota['remaining']}{limit} {quota['unit']}"
+        print(f"[{item['status']:<10}] {item['name']}：{item['message']}{amt}{est}{balance}")
     if res.get("needs_confirmation"):
         print("\n以下能力需要人工授权确认（首次运行、中高风险或授权已变化）：")
         for s in res["needs_confirmation"]:
@@ -55,8 +67,8 @@ def _print_results(res: dict):
         if res.get("approval_id"):
             print(f"授权请求：{res['approval_id']}（{res.get('expires_in', 60)} 秒内有效）")
         if res.get("prompt_shown"):
-            print("请查看桌面弹窗中的 6 位确认码，由人类输入后带 --approval-code 重试；AI 不能自行确认。")
-        if res.get("approval_hint"):
+            print("当前进程未完成确认。请在本机交互终端重新发起领取，并在同一进程内输入新确认码。")
+        elif res.get("approval_hint"):
             print(res["approval_hint"])
     summary = res.get("summary")
     if summary:
@@ -68,7 +80,7 @@ def _exit_code(res: dict) -> int:
         return 1
     if res.get("needs_confirmation"):
         return 3
-    return 0
+    return 0 if res.get("ok") else 1
 
 
 # ---------------- 子命令 ----------------
@@ -361,27 +373,28 @@ def _import_cloud_consents(rt):
 
 def cmd_run(args):
     rt = _rt(args)
-    ids = [x.strip() for x in (args.ids or "").split(",") if x.strip()] or None
+    ids = _selected_ids(args.ids)
     cloud = bool(getattr(args, "cloud", False))
     if cloud:
         _import_cloud_consents(rt)
     channel = "cloud" if cloud else ("cli-auto" if args.yes else "cli")
     # 独立 CLI 进程同样能弹出原生确认码窗口；人类可在同一交互终端输入确认码后继续
-    if getattr(rt, "approvals", None) is not None and rt.approvals.prompter is None:
+    interactive = not args.json and not args.dry_run and not cloud and sys.stdin is not None and sys.stdin.isatty()
+    if interactive and rt.approvals.prompter is None:
         from ..infra.native_dialog import show_approval_code
         rt.approvals.prompter = show_approval_code
     res = rt.runner.run(ids=ids, action="claim", dry_run=args.dry_run, channel=channel,
                         approval_code=str(getattr(args, "approval_code", "") or ""))
-    if (not args.json and not args.dry_run and res.get("needs_confirmation")
-            and res.get("prompt_shown") and res.get("approval_id")
-            and sys.stdin is not None and sys.stdin.isatty()):
+    if interactive and res.get("needs_confirmation") and res.get("prompt_shown") and res.get("approval_id"):
         try:
             code = input("请输入桌面弹窗中的 6 位确认码（直接回车取消）：").strip()
         except (EOFError, KeyboardInterrupt):
             code = ""
         if re.match(r"^\d{6}$", code):
+            completed = res.get("results") or []
             res = rt.runner.run(ids=ids, action="claim", dry_run=args.dry_run,
                                 channel=channel, approval_code=code)
+            res["results"] = completed + (res.get("results") or [])
     out_path = getattr(args, "ledger_out", "") or os.environ.get("SIGNPILOT_LEDGER_OUT") or ""
     if out_path and not args.dry_run:
         try:
@@ -405,13 +418,13 @@ def cmd_run(args):
 
 def cmd_status(args):
     rt = _rt(args)
-    ids = [x.strip() for x in (args.ids or "").split(",") if x.strip()] or None
+    ids = _selected_ids(args.ids)
     res = rt.runner.run(ids=ids, action="status")
     if args.json:
         _print_json(res)
     else:
         _print_results(res)
-    return 0 if res.get("ok") else 1
+    return _exit_code(res)
 
 
 def cmd_ledger(args):
@@ -504,7 +517,9 @@ def cmd_mcp(args):
 def cmd_serve(args):
     from .http_api import ApiServer
     from .scheduler import DailyScheduler
+    from ..infra.native_dialog import show_approval_code
     rt = _rt(args)
+    rt.approvals.prompter = show_approval_code
     srv = ApiServer(rt, port=args.port)
     srv.start()
     print(f"SignPilot 控制台：{srv.url}", flush=True)
@@ -512,7 +527,8 @@ def cmd_serve(args):
     def _scheduled(reason):
         rt.runner.log(f"定时任务触发：{reason}")
         import threading
-        threading.Thread(target=lambda: rt.runner.run(action="claim", channel="cli-auto"), daemon=True).start()
+        threading.Thread(target=lambda: rt.runner.run(ids=rt.daily_targets(), action="claim", channel="schedule"),
+                         daemon=True).start()
 
     scheduler = DailyScheduler(rt.settings.load, _scheduled, state_file=os.path.join(rt.home, "schedule_fired.json"))
     scheduler.start()
@@ -570,8 +586,7 @@ def cmd_export(args):
 
 def cmd_demo(args):
     from .demo import run_demo
-    rt = _rt(args)
-    return run_demo(rt, serve=not args.no_serve, open_browser=args.open, port=args.port)
+    return run_demo(args.home or default_home(), serve=not args.no_serve, open_browser=args.open, port=args.port)
 
 
 def cmd_config(args):
@@ -616,20 +631,20 @@ def build_parser():
     cap = sub.add_parser("capability", help="能力管理：list/show/validate/lint/add/remove")
     csub = cap.add_subparsers(dest="cap_cmd")
     csub.add_parser("list")
-    s = csub.add_parser("show"); s.add_argument("id")
-    s = csub.add_parser("validate"); s.add_argument("file")
-    s = csub.add_parser("lint"); s.add_argument("file")
-    s = csub.add_parser("add"); s.add_argument("file")
-    s = csub.add_parser("remove"); s.add_argument("id")
+    for name, argument in (("show", "id"), ("validate", "file"), ("lint", "file"),
+                           ("add", "file"), ("remove", "id")):
+        csub.add_parser(name).add_argument(argument)
 
     vault = sub.add_parser("vault", help="保险箱：set/status/rm")
     vsub = vault.add_subparsers(dest="vault_cmd")
-    s = vsub.add_parser("set"); s.add_argument("key"); s.add_argument("value", nargs="?")
-    s = vsub.add_parser("rm"); s.add_argument("key")
+    s = vsub.add_parser("set")
+    s.add_argument("key")
+    s.add_argument("value", nargs="?")
+    vsub.add_parser("rm").add_argument("key")
     vsub.add_parser("status")
 
     s = sub.add_parser("run", help="领取（需要人工确认时输入桌面弹窗显示的 6 位确认码）")
-    s.add_argument("--ids", default="", help="只运行指定能力，逗号分隔")
+    s.add_argument("--ids", help="只运行指定能力，逗号分隔")
     s.add_argument("--dry-run", action="store_true")
     s.add_argument("--yes", "-y", action="store_true",
                    help="仅复用已有低风险授权（映射 channel=cli-auto，不等同于人工确认）")
@@ -643,7 +658,7 @@ def build_parser():
     s.add_argument("--json", action="store_true")
 
     s = sub.add_parser("status", help="只读查询今日状态（不写账本）")
-    s.add_argument("--ids", default="")
+    s.add_argument("--ids", help="只查询指定能力，逗号分隔")
     s.add_argument("--json", action="store_true")
 
     s = sub.add_parser("ledger", help="查看回执账本 / 校验哈希链")

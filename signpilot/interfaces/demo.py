@@ -4,8 +4,9 @@
 或 <home>/demo-sandbox（控制台试用演示），不会进入真实收益统计。
 """
 import os
-import shutil
+import tempfile
 import time
+from .. import __version__
 
 from ..infra.demo_platform import DEMO_CREDITS, DEMO_READ_CREDITS, DEMO_TOKEN, DemoPlatform
 
@@ -50,6 +51,7 @@ def build_demo_manifest(base_url: str) -> dict:
         "status_request": {
             "method": "GET",
             "url": base_url + "/api/status",
+            "quota": {"remaining": "data.remaining", "limit": "data.limit", "unit": "积分"},
             "headers": auth,
             "claimed": {"field": "checked_in", "equals": True, "strict": True},
             "ready": {"field": "checked_in", "equals": False, "strict": True},
@@ -135,22 +137,31 @@ def _approved_run(runtime, **kwargs):
 
 
 def _isolated_runtime(runtime, subdir: str):
-    """创建隔离的演示 Runtime（数据写入 <home>/<subdir>，每次演示前清空）。"""
+    """Never erase a pre-existing folder or share a running demo's data."""
     from ..runtime import Runtime
-    demo_home = os.path.join(runtime.home, subdir)
-    shutil.rmtree(demo_home, ignore_errors=True)
-    return Runtime(demo_home)
+    home = runtime.home if isinstance(runtime, Runtime) else os.path.expanduser(runtime)
+    os.makedirs(home, exist_ok=True)
+    demo_home = os.path.join(home, subdir)
+    try:
+        os.mkdir(demo_home)
+    except FileExistsError:
+        demo_home = tempfile.mkdtemp(prefix=subdir + "-", dir=home)
+    return Runtime(demo_home, demo=True)
 
 
 def run_live_demo(runtime) -> dict:
     """在隔离的演示目录中启动演示平台并执行完整闭环（供控制台「试用演示」调用）。
 
-    演示数据只写入 <home>/demo-sandbox，不会进入真实账本、真实平台列表或真实收益统计。
+    演示使用独立的 demo-sandbox 目录，已有同名目录时自动加后缀。
     """
-    platform = getattr(runtime, "_demo_platform", None)
-    if platform is None:
-        platform = DemoPlatform().start()
-        runtime._demo_platform = platform
+    platform = DemoPlatform().start()
+    try:
+        return _live_steps(runtime, platform)
+    finally:
+        platform.stop()
+
+
+def _live_steps(runtime, platform):
     platform.set_legacy(False)
     demo_rt = _isolated_runtime(runtime, "demo-sandbox")
     seed_demo(demo_rt, platform)
@@ -202,7 +213,7 @@ def run_demo(runtime, serve: bool = False, open_browser: bool = False, port: int
         runtime = demo_rt
 
         print("=" * 68)
-        print("SignPilot 2.0 · 一键演示：失败 → 自愈 → 领取 → 幂等 → 账本")
+        print(f"SignPilot {__version__} · 一键演示：失败 → 自愈 → 领取 → 幂等 → 账本")
         print("=" * 68)
         print(f"[准备] 演示平台：{platform.base_url}（旧接口已下线，新版接口为 /api/v2/*）")
         print(f"[准备] 演示隔离目录：{runtime.home}（模拟数据不计入真实账本）")
@@ -242,7 +253,7 @@ def run_demo(runtime, serve: bool = False, open_browser: bool = False, port: int
             srv = ApiServer(runtime, port=port)
             srv.start()
             print("\n" + "-" * 68)
-            print(f"控制台已启动：{srv.url}")
+            print(f"控制台已启动：{srv.url}", flush=True)
             print("在浏览器打开上面的地址即可查看实时看板；按 Ctrl+C 结束演示。")
             print("-" * 68)
             if open_browser:
@@ -257,8 +268,8 @@ def run_demo(runtime, serve: bool = False, open_browser: bool = False, port: int
             except KeyboardInterrupt:
                 print("\n演示结束。")
         else:
-            print("\n提示：运行 `signpilot serve --open` 打开控制台查看可视化看板；")
-            print("      运行 `signpilot demo --open` 可在演示结束后自动打开控制台。")
+            print("\n提示：运行 `signpilot demo --open` 可重新演示并打开模拟看板。")
+            print(f'      查看本次模拟账本：signpilot --home "{runtime.home}" report')
         return 0
     finally:
         if srv:

@@ -132,6 +132,8 @@ class PolicyEngine:
         if cap.runtime == "http":
             return True, ""
         if cap.runtime == "python" and cap.trust == "builtin":
+            if getattr(cap, "unavailable_reason", ""):
+                return False, cap.unavailable_reason
             if runner != "local":
                 return False, "云端/远程执行器禁止本机内置适配器"
             return True, ""

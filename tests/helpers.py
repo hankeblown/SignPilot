@@ -38,7 +38,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from signpilot.infra.demo_platform import DEMO_CREDITS, DEMO_TOKEN, DemoPlatform  # noqa: E402
+from signpilot.infra.demo_platform import DEMO_TOKEN, DemoPlatform  # noqa: E402
 from signpilot.interfaces.demo import DEMO_ID, build_demo_manifest  # noqa: E402
 from signpilot.runtime import Runtime  # noqa: E402
 

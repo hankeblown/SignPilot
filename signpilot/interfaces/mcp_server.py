@@ -77,6 +77,7 @@ def _tool_list_services(runtime):
             "missing_secrets": s["missing_secrets"], "consent": s["consent"],
             "last_status": s["last_status"], "last_message": s["last_message"],
             "last_run_at": s["last_run_at"], "hosts": s["hosts"],
+            "daily": s["daily"],
         })
     return {"ok": True, "services": out}
 
@@ -116,10 +117,10 @@ def call_tool(runtime, name: str, args: dict) -> dict:
     if name == "list_services":
         return _tool_list_services(runtime)
     if name == "check_status":
-        ids = args.get("service_ids") or None
+        ids = args.get("service_ids")
         return runtime.runner.run(ids=ids, action="status")
     if name == "claim":
-        ids = args.get("service_ids") or None
+        ids = args.get("service_ids")
         res = runtime.runner.run(
             ids=ids, action="claim",
             dry_run=bool(args.get("dry_run", False)),

@@ -9,6 +9,8 @@ runtime: http
 risk: low
 enabled: false
 points_value: 10
+utc_offset: "+08:00"
+refresh_at: "10:00"
 
 permissions:
   network:
@@ -49,6 +51,10 @@ status_request:
     Cookie: "{{vault.example_http.cookie}}"
   claimed: { field: data.signed, equals: true, strict: true }
   ready: { field: data.signed, equals: false, strict: true }
+  quota:
+    remaining: data.remaining
+    limit: data.limit
+    unit: 积分
 
 amount:
   field: data.amount

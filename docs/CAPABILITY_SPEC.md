@@ -14,8 +14,10 @@
 | `trust` | 否 | `builtin` / `verified` / `community` / `local`（默认 `community`） |
 | `version` | 否 | 语义化版本，自愈应用时自动 +1 |
 | `runtime` | 否 | `http`（默认）/ `command` / `python` |
-| `risk` | 否 | `low`（默认）/ `medium` / `high`；`high` 每次执行都需确认 |
-| `enabled` | 否 | 默认 `true`；`false` 不参与一键领取 |
+| `risk` | 否 | `low`（默认）/ `medium` / `high`，中高风险每次领取都需确认 |
+| `enabled` | 否 | 默认 `true`，`false` 不参与批量领取 |
+| `utc_offset` | 否 | 固定 UTC 偏移，如 `"+08:00"`。未指定时使用全局偏移，默认 UTC+8 |
+| `refresh_at` | 否 | 平台每日刷新时间，如 `"10:00"`，按平台偏移解释。省略时看板不推测刷新时间 |
 | `points_value` | 否 | 预计积分，仅作为估算值 |
 | `permissions` | 是 | 权限声明，见下 |
 | `request` | http 必填 | 领取请求 |
@@ -64,7 +66,19 @@ status_request:
   headers: { Cookie: "{{vault.svc.cookie}}" }
   claimed: { field: data.signed, equals: true, strict: true }
   ready: { field: data.signed, equals: false, strict: true }
+  quota:
+    remaining: data.remaining
+    limit: data.limit
+    unit: 积分
 ```
+
+### 在额度看板显示余额
+
+`status_request` 应指向平台的只读接口。只有匹配 `claimed` 或 `ready` 才能判断领取状态。仅返回 HTTP 200 且没有匹配业务规则时，状态为 `UNVERIFIED`。查询不会执行本地命令，也不会写入领取账本。
+
+可选的 `quota` 从同一条状态响应中读取余额。配置时必须提供 `remaining` 的字段路径。`limit` 为可选上限路径，`unit` 为 1 至 16 字符的单位，默认「额度」。余额与上限必须是非负 JSON 数字，最大为 9007199254740991。零会保留，缺失值、字符串和布尔值视为未知。领取响应里的 `amount` 只描述本次奖励，不能用来反推余额。
+
+查询结果只在当前进程保留，最多 5 分钟。跨平台自然日、越过 `refresh_at` 或执行领取后需重新查询。`refresh_at` 仅影响看板提示与缓存有效性，账本仍按平台自然日去重。桌面定时任务按电脑本地时间另行设置。
 
 模板变量：
 

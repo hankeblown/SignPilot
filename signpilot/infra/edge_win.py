@@ -2,7 +2,6 @@
 
 不依赖窗口标题，不读取其他进程命令行，绝不使用 taskkill /IM 影响用户个人浏览器。
 """
-import json
 import os
 import socket
 import subprocess

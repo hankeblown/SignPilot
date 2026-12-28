@@ -9,7 +9,6 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from helpers import ROOT, FakeApprover, RuntimeCase, http_post  # noqa: E402
 
-from signpilot import yamlutil  # noqa: E402
 from signpilot.infra.agent_scan import scan_installed_agents  # noqa: E402
 from signpilot.infra.demo_platform import DEMO_CREDITS, DemoPlatform  # noqa: E402
 from signpilot.interfaces import cli  # noqa: E402

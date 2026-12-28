@@ -110,7 +110,7 @@ class TestBuiltinHardening(RuntimeCase):
         self.assertIn("AdapterAuthError", src)
 
     def test_workbuddy_disabled_with_clear_error(self):
-        caps = {c.id: c for c in self.rt.registry.list()}
+        self.assertFalse(self.rt.registry.get("workbuddy").enabled)
         res = self.rt.runner.run(ids=["workbuddy"], action="status")
         self.assertEqual(res["results"][0]["status"], "FAILED")
         self.assertIn("禁用", res["results"][0]["message"])

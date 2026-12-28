@@ -9,14 +9,11 @@
 """
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
-import urllib.error
-import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from helpers import ROOT, RuntimeCase  # noqa: E402
@@ -178,7 +175,7 @@ try:
 finally:
     srv.stop()
 
-# (e) Windows：EnumWindows + SendMessage(WM_COMMAND, IDYES/IDNO) 发给所有顶层窗口，确认不影响结果
+# (e) Windows：只测试本进程拥有的窗口，不向用户打开的其他窗口发送消息
 if os.name == "nt":
     try:
         user32 = ctypes.windll.user32
@@ -190,9 +187,7 @@ if os.name == "nt":
         def cb(hwnd, lparam):
             pid = ctypes.c_ulong(0)
             user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-            title_buf = ctypes.create_unicode_buffer(256)
-            user32.GetWindowTextW(hwnd, title_buf, 256)
-            if pid.value == os.getpid() or "SignPilot" in (title_buf.value or ""):
+            if pid.value == os.getpid():
                 user32.SendMessageW(hwnd, WM_COMMAND, IDYES, 0)
                 user32.SendMessageW(hwnd, WM_COMMAND, IDNO, 0)
                 sent.append(int(hwnd))

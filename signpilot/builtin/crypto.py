@@ -6,7 +6,6 @@
 
 import base64
 import ctypes
-import hashlib
 import hmac
 import os
 from ..core.wincompat import wintypes

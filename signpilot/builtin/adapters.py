@@ -7,7 +7,6 @@
 """
 import json
 import os
-import time
 import urllib.error
 import urllib.request
 from urllib.parse import quote
@@ -64,9 +63,10 @@ class LocalAdapterBase:
 
 # ---------------------------------------------------------------- WorkBuddy
 class WorkBuddyAdapter(LocalAdapterBase):
+    unavailable_reason = "内置适配器已禁用，请使用网页配方"
     recipe_id = "workbuddy"
     name = "WorkBuddy"
-    description = "Buddy 加油站每日签到（本机自动读取登录态）"
+    description = unavailable_reason
     icon = "W"
     color = "#4f7cff"
     doc = "读取本机 WorkBuddy 登录态并调用官方签到接口。"
@@ -136,7 +136,8 @@ class TraeCNAdapter(LocalAdapterBase):
         roots = [os.environ["TRAE_USER_DATA_DIR"]] if os.environ.get("TRAE_USER_DATA_DIR") else [
             os.path.join(base, n) for n in ("Trae CN", "Trae", "TRAE SOLO CN")
         ]
-        import base64, hashlib
+        import base64
+        import hashlib
         for r in roots:
             p = os.path.join(r, "User", "globalStorage", "storage.json")
             if not os.path.isfile(p):
@@ -203,6 +204,8 @@ class TraeCNAdapter(LocalAdapterBase):
 
     def status(self, ctx):
         st = self._status(self._headers())
+        if st.get("enable") is not True:
+            return TaskResult(UNAVAILABLE, "签到活动未开启或账号无资格")
         if st.get("checked_in") is True:
             return TaskResult(ALREADY, "今日已签到", amount=st.get("credits"), verified=True)
         return TaskResult(READY, "今日未签到，可领取")
@@ -250,6 +253,8 @@ def _qd_req(base, path, token, method="GET", body=None):
 
 
 class QoderCNAdapter(LocalAdapterBase):
+    refresh_at = "10:00"
+    utc_offset = "+08:00"
     recipe_id = "qoder_cn"
     risk = "medium"
     name = "Qoder CN"
@@ -310,12 +315,13 @@ class QoderCNAdapter(LocalAdapterBase):
         if not claimable:
             claimed = next((c for c in daily if c["status"] == "CLAIMED"), None)
             if claimed:
-                amt = claimed["amount"] or 100
-                return TaskResult(ALREADY, "今日 %d Credits 已领取" % amt, amount=amt, verified=True)
+                return self._already(claimed)
             reason = next((c["reason"] for c in daily if c["reason"]), "")
             return TaskResult(UNAVAILABLE, QD_FAILURE.get(reason) or "当前无可领活动（免费用户/非当日窗口/名额已发完）")
         target = claimable[0]
-        amount = target["amount"] or 100
+        if not target["id"]:
+            return TaskResult(FAILED, "活动缺少标识，未执行领取")
+        amount = target["amount"]
         try:
             code, payload = _qd_req(QD_OPENAPI, "/sash/api/v1/me/campaigns/%s/claim" % quote(target["id"], safe=""),
                                     token, "POST", {})
@@ -329,27 +335,35 @@ class QoderCNAdapter(LocalAdapterBase):
             return TaskResult(ALREADY, "今日已领取（幂等确认）", amount=amount, verified=True)
         if failure in QD_FAILURE:
             return TaskResult(UNAVAILABLE, QD_FAILURE[failure])
-        if status == "CLAIMED" or code == 200:
-            return TaskResult(CLAIMED, "领取成功", amount=amount)
+        if 200 <= code < 300 and not failure and status in ("", "CLAIMED"):
+            return TaskResult(CLAIMED, "领取请求已提交", amount=amount, extra={"campaign_id": target["id"]})
         return TaskResult(FAILED, str(payload.get("message") or payload.get("error") or ("HTTP %d" % code))[:160])
+
+    @staticmethod
+    def _already(item):
+        amount = item["amount"]
+        text = f"今日 {amount} Credits 已领取" if amount else "今日已领取，平台未提供奖励数"
+        return TaskResult(ALREADY, text, amount=amount, verified=True)
 
     def status(self, ctx):
         daily = self._daily(self._campaigns(self._token()))
-        claimed = next((c for c in daily if c["status"] == "CLAIMED"), None)
-        if claimed:
-            amt = claimed["amount"] or 100
-            return TaskResult(ALREADY, "今日 %d Credits 已领取" % amt, amount=amt, verified=True)
         cl = next((c for c in daily if c["status"] == "CLAIMABLE"), None)
         if cl:
-            return TaskResult(READY, "今日可领取 Credits", amount=cl["amount"] or 100)
+            return TaskResult(READY, "今日可领取 Credits", amount=cl["amount"])
+        claimed = next((c for c in daily if c["status"] == "CLAIMED"), None)
+        if claimed:
+            return self._already(claimed)
         reason = next((c["reason"] for c in daily if c["reason"]), "")
         return TaskResult(UNAVAILABLE, QD_FAILURE.get(reason) or "当前无可领活动")
 
     def verify(self, ctx, result):
         daily = self._daily(self._campaigns(self._token()))
-        ok = any(c["status"] == "CLAIMED" for c in daily)
+        target = (result.extra or {}).get("campaign_id")
+        confirmed = next((c for c in daily if target and c["id"] == target and c["status"] == "CLAIMED"), None)
+        ok = confirmed is not None
         return TaskResult(CLAIMED if ok else FAILED,
-                          "已确认到账" if ok else "未能确认活动状态", amount=100 if ok else None, verified=ok)
+                          "已确认到账" if ok else "未能确认本次活动状态",
+                          amount=confirmed["amount"] if ok else None, verified=ok)
 
 
 class BuiltinCapability:
@@ -372,11 +386,17 @@ class BuiltinCapability:
 
     def __init__(self, adapter):
         self.adapter = adapter
+        self.refresh_at = getattr(adapter, "refresh_at", "")
+        self.utc_offset = getattr(adapter, "utc_offset", "")
         self.id = str(getattr(adapter, "recipe_id", "") or "")
         self.name = str(getattr(adapter, "name", self.id))
         self.description = str(getattr(adapter, "description", ""))
         self.category = str(getattr(adapter, "category", "积分"))
-        self.enabled = bool(getattr(adapter, "enabled", True))
+        self.unavailable_reason = getattr(adapter, "unavailable_reason", "")
+        if not self.unavailable_reason and not getattr(adapter, "enabled", True):
+            self.unavailable_reason = "仅支持 Windows 本机"
+        self.enabled = not self.unavailable_reason
+        self.disabled_reason = self.unavailable_reason
         self.points_value = getattr(adapter, "points_value", None)
         adapter_risk = str(getattr(adapter, "risk", "high") or "high").lower()
         self.risk = adapter_risk if adapter_risk in ("low", "medium", "high") else "high"
@@ -405,6 +425,7 @@ class BuiltinCapability:
         return Result(
             status=status, message=msg, amount_real=real, amount_estimated=est,
             verified=verified, detail=(res.detail or "")[:300],
+            extra={"campaign_id": res.extra["campaign_id"]} if res.extra and "campaign_id" in res.extra else {},
         )
 
     def run(self, ctx):
@@ -433,6 +454,7 @@ class BuiltinCapability:
             "points_value": self.points_value, "hosts": [], "secrets": [],
             "side_effects": self.side_effects, "source_path": "builtin",
             "disabled_reason": self.disabled_reason,
+            "unavailable_reason": self.unavailable_reason,
         }
 
 

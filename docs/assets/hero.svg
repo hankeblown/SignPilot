@@ -1,89 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-label="SignPilot — 本地优先的 AI 工具每日额度管理助手">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#061016"/>
-      <stop offset="0.55" stop-color="#0a1720"/>
-      <stop offset="1" stop-color="#07131a"/>
-    </linearGradient>
-    <radialGradient id="glowA" cx="0.85" cy="0.1" r="0.6">
-      <stop offset="0" stop-color="#10b981" stop-opacity="0.35"/>
-      <stop offset="1" stop-color="#10b981" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="glowB" cx="0.05" cy="1" r="0.55">
-      <stop offset="0" stop-color="#3b82f6" stop-opacity="0.22"/>
-      <stop offset="1" stop-color="#3b82f6" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#34d399"/>
-      <stop offset="1" stop-color="#60a5fa"/>
-    </linearGradient>
-    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-      <path d="M40 0H0V40" fill="none" stroke="#ffffff" stroke-opacity="0.035" stroke-width="1"/>
-    </pattern>
-    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%">
-      <feGaussianBlur stdDeviation="3"/>
-    </filter>
-  </defs>
-
-  <rect width="1280" height="420" rx="24" fill="url(#bg)"/>
-  <rect width="1280" height="420" rx="24" fill="url(#grid)"/>
-  <rect width="1280" height="420" rx="24" fill="url(#glowA)"/>
-  <rect width="1280" height="420" rx="24" fill="url(#glowB)"/>
-
-  <!-- Logo -->
-  <g transform="translate(72,62)">
-    <rect width="72" height="72" rx="20" fill="#10b981" fill-opacity="0.14" stroke="#34d399" stroke-opacity="0.55" stroke-width="1.5"/>
-    <path d="M36 12 58 22.5v16.2c0 12.4-8.9 22-22 26.3-13.1-4.3-22-13.9-22-26.3V22.5L36 12Z" fill="#34d399" fill-opacity="0.16" stroke="#34d399" stroke-width="2.2" stroke-linejoin="round"/>
-    <path d="M25 36.5l7.4 7.4 15-15.8" fill="none" stroke="#9ff0cf" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="252" viewBox="0 0 1280 252" role="img" aria-labelledby="title desc">
+  <title id="title">SignPilot</title>
+  <desc id="desc">本地优先的 AI 工具每日额度管理助手</desc>
+  <rect width="1280" height="252" rx="28" fill="#f0f7f3"/>
+  <g font-family="Inter, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+    <text x="74" y="123" font-size="78" font-weight="700" letter-spacing="-3.2" fill="#14241e">SignPilot</text>
+    <text x="78" y="183" font-size="28" fill="#435e52">本地优先的 AI 工具每日额度管理助手</text>
   </g>
-
-  <text x="164" y="104" fill="#f1f8f5" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="46" font-weight="800" letter-spacing="-1">SignPilot 2.5</text>
-  <text x="164" y="136" fill="#8fa6b2" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="19">AI 工具每日额度管理助手 · Local-first Daily Rewards for AI Tools</text>
-
-  <text x="72" y="222" fill="#eaf4f0" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="36" font-weight="800" letter-spacing="-0.5">把每天刷新的 AI 免费额度，</text>
-  <text x="72" y="272" fill="url(#accent)" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="36" font-weight="800" letter-spacing="-0.5">自动领到手，记清楚。</text>
-
-  <!-- Pills -->
-  <g font-family="Inter, 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="16" font-weight="600">
-    <rect x="72" y="312" width="118" height="36" rx="18" fill="#ffffff" fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.12"/>
-    <text x="131" y="335" text-anchor="middle" fill="#cfe0d9">本地优先</text>
-    <rect x="202" y="312" width="118" height="36" rx="18" fill="#ffffff" fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.12"/>
-    <text x="261" y="335" text-anchor="middle" fill="#cfe0d9">6 位确认码</text>
-    <rect x="332" y="312" width="118" height="36" rx="18" fill="#ffffff" fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.12"/>
-    <text x="391" y="335" text-anchor="middle" fill="#cfe0d9">有限自愈</text>
-    <rect x="462" y="312" width="140" height="36" rx="18" fill="#ffffff" fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.12"/>
-    <text x="532" y="335" text-anchor="middle" fill="#cfe0d9">哈希链账本</text>
-  </g>
-
-  <!-- Right panel: lifecycle -->
-  <g transform="translate(790,52)">
-    <rect width="418" height="316" rx="22" fill="#0d1a22" stroke="#ffffff" stroke-opacity="0.1"/>
-    <text x="26" y="42" fill="#8fa6b2" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="15" font-weight="600" letter-spacing="1.2">一次领取的生命周期</text>
-
-    <g font-family="Inter, 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif">
-      <circle cx="40" cy="80" r="9" fill="#10b981" fill-opacity="0.2" stroke="#34d399" stroke-width="1.5"/>
-      <text x="62" y="86" fill="#e6f3ee" font-size="18" font-weight="600">桌面 / CLI / MCP</text>
-      <text x="336" y="86" fill="#7e95a2" font-size="14">领取 · 授权 · 审计</text>
-      <path d="M40 93v22" stroke="#34d399" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="3 5"/>
-
-      <circle cx="40" cy="132" r="9" fill="#10b981" fill-opacity="0.2" stroke="#34d399" stroke-width="1.5"/>
-      <text x="62" y="138" fill="#e6f3ee" font-size="18" font-weight="600">能力层</text>
-      <text x="336" y="138" fill="#7e95a2" font-size="14">配方 + 自愈编译</text>
-      <path d="M40 145v22" stroke="#34d399" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="3 5"/>
-
-      <circle cx="40" cy="184" r="9" fill="#10b981" fill-opacity="0.2" stroke="#34d399" stroke-width="1.5"/>
-      <text x="62" y="190" fill="#e6f3ee" font-size="18" font-weight="600">信任层</text>
-      <text x="336" y="190" fill="#7e95a2" font-size="14">Vault ACL · 策略</text>
-      <path d="M40 197v22" stroke="#34d399" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="3 5"/>
-
-      <circle cx="40" cy="236" r="9" fill="#10b981" fill-opacity="0.2" stroke="#34d399" stroke-width="1.5"/>
-      <text x="62" y="242" fill="#e6f3ee" font-size="18" font-weight="600">执行层</text>
-      <text x="336" y="242" fill="#7e95a2" font-size="14">本地 / 云端 / 浏览器</text>
-      <path d="M40 249v22" stroke="#34d399" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="3 5"/>
-
-      <circle cx="40" cy="288" r="9" fill="#10b981" fill-opacity="0.2" stroke="#34d399" stroke-width="1.5"/>
-      <text x="62" y="294" fill="#e6f3ee" font-size="18" font-weight="600">证据层</text>
-      <text x="336" y="294" fill="#7e95a2" font-size="14">回执链 · 价值报告</text>
-    </g>
+  <path d="M674 190c86-6 206-54 196-103-5-25-58-8-53 36 7 62 132 89 242 6"
+        fill="none" stroke="#63ac8b" stroke-width="3.8" stroke-linecap="round" stroke-dasharray="2 13"/>
+  <g transform="translate(1045 41) scale(4.5)" fill="#087855">
+    <path d="M2.8 17.6 31.1 4.3c1.2-.6 2.3.6 1.8 1.8L21.2 32.2c-.5 1.2-2.2 1.2-2.7 0L14.6 22l10.6-10.6-13.5 9.1-8.7-.6c-1.2-.1-1.5-1.8-.2-2.3Z"/>
+    <path d="m4 27 6-3.9M8 31l4-4.2" stroke="#087855" stroke-linecap="round" stroke-width="2.4"/>
   </g>
 </svg>

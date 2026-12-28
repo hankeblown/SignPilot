@@ -5,7 +5,6 @@ import random
 import sys
 import tempfile
 import threading
-import time
 import unittest
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,7 +20,7 @@ from signpilot.infra import crypto  # noqa: E402
 from signpilot.app.import_service import build_manifest_from_curl, parse_curl  # noqa: E402
 from signpilot.infra.demo_platform import DEMO_CREDITS, DEMO_READ_CREDITS, DemoPlatform  # noqa: E402
 from signpilot.interfaces import cli  # noqa: E402
-from signpilot.interfaces.demo import DEMO_ID, READER_ID, build_demo_manifest  # noqa: E402
+from signpilot.interfaces.demo import DEMO_ID, build_demo_manifest  # noqa: E402
 from signpilot.interfaces.http_api import ApiServer  # noqa: E402
 from signpilot.runtime import Runtime  # noqa: E402
 from signpilot import yamlutil  # noqa: E402

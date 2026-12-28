@@ -4,6 +4,8 @@
   const $ = (id) => document.getElementById(id);
   const state = {
     data: null, ledger: [], busy: false, mode: "simple",
+    expanded: new Map(), checking: false,
+    generation: 0, filter: "active", visible: [], offline: false, rowsHtml: null,
     logsClearedCount: 0, modalOk: null,
   };
 
@@ -24,13 +26,6 @@
     POLICY_DENIED: "被安全策略拒绝",
   };
 
-  function statusLabel(st, simple) {
-    if (!simple) return ST[st] || st;
-    if (st === "DUPLICATE") return "今天已领";
-    if (st === "UNVERIFIED") return "待确认";
-    if (st === "SKIPPED") return "已跳过";
-    return ST[st] || st;
-  }
 
   function friendlyMsg(r) {
     if (!r) return "还没运行过";
@@ -76,35 +71,46 @@
   function setMode(mode, persist) {
     state.mode = mode === "advanced" ? "advanced" : "simple";
     document.body.setAttribute("data-mode", state.mode);
-    $("modeSimple").classList.toggle("active", state.mode === "simple");
-    $("modeAdvanced").classList.toggle("active", state.mode === "advanced");
-    $("modeSimple").setAttribute("aria-selected", state.mode === "simple");
-    $("modeAdvanced").setAttribute("aria-selected", state.mode === "advanced");
-    $("svcDesc").textContent = state.mode === "advanced"
-      ? "每个能力都声明了访问域名、密钥与副作用；首次运行需要授权确认。"
-      : "免设置的内置平台可以直接领取；其他平台填入登录信息后即可领取。";
+    $("modeSimple").setAttribute("aria-pressed", state.mode === "simple");
+    $("modeAdvanced").setAttribute("aria-pressed", state.mode === "advanced");
     if (persist) { try { localStorage.setItem("sp-mode", state.mode); } catch (_) {} }
     if (state.data) renderAll();
   }
 
   // ---------------- 数据刷新 ----------------
   async function refresh() {
+    const generation = ++state.generation;
     try {
       const [st, lg] = await Promise.all([api("/api/state"), api("/api/ledger?limit=80")]);
-      if (st && st.ok) {
-        state.data = st;
-        state.ledger = (lg && lg.rows) || [];
-        renderAll();
+      if (generation !== state.generation || !st.ok) return;
+      const firstLoad = !state.data;
+      // Random loopback ports have independent localStorage. Restore the
+      // profile's preference on startup unless the URL explicitly overrides it.
+      if (firstLoad && !themeOverride && st.settings && st.settings.theme) applyTheme(st.settings.theme);
+      state.data = st;
+      state.ledger = lg.rows || [];
+      state.offline = false;
+      $("connectionNotice").hidden = true;
+      renderAll();
+      if (firstLoad) {
+        if (initialModal === "add" && !st.demo) openAddModal();
+        else if (initialModal === "settings") openSettings();
+        else if (initialModal === "agents" && !st.demo) openAgentModal();
       }
-    } catch (_) { /* 轮询失败忽略，下一轮重试 */ }
+    } catch (err) {
+      if (generation !== state.generation) return;
+      state.offline = true;
+      $("connectionNotice").hidden = false;
+      $("connectionNotice").textContent = "未能更新看板，当前显示的可能是旧数据。请从托盘重新打开控制台，或检查本地服务。" + err.message;
+      updateActions();
+    }
   }
-
   function renderAll() {
     const d = state.data;
     if (!d) return;
     const rep = d.stats || {};
-    $("verBadge").textContent = "v" + (d.version || "2.5.2");
-    if ($("aboutVer")) $("aboutVer").textContent = "SignPilot v" + (d.version || "2.5.2");
+    $("demoFoot").hidden = !d.demo;
+    $("aboutVer").textContent = "SignPilot v" + d.version;
     $("todayReal").textContent = "+" + (rep.today_real || 0);
     $("totalReal").textContent = "+" + (rep.total_real || 0);
     $("streak").textContent = (rep.streak_days || 0) + " 天";
@@ -112,9 +118,22 @@
     $("estimated").textContent = rep.total_estimated || 0;
     $("todaySub").textContent = "只统计已核验的到账" + (rep.period_value_yuan ? " · 近 30 天捕获 ≈ ¥" + rep.period_value_yuan : "");
 
-    renderOnboard();
+    $("demoNotice").hidden = !d.demo;
+    const pending = d.pending_approval;
+    $("approvalNote").hidden = !pending;
+    if (pending) {
+      $("pendingText").textContent = pending.scopes.length + " 个平台等待人工授权 · 约 " + pending.expires_in + " 秒后失效";
+      $("resumeApproval").onclick = () => confirmBatch(pending.scopes, pending.approval_id);
+    }
+    $("btnDemo").hidden = d.demo;
+    $("btnScanAgents").hidden = d.demo;
+    $("btnAdd").hidden = d.demo;
+
     renderServices(d.services || []);
-    renderRecent();
+    if (state.mode === "simple") {
+      renderRecent();
+      return;
+    }
     renderLedger();
     renderHeatmap(d.heatmap || []);
     renderBars(d.daily || [], rep);
@@ -124,96 +143,222 @@
     renderDev(d);
   }
 
-  // ---------------- 平台 ----------------
-  function renderServices(svcs) {
-    const box = $("serviceList");
-    const healthMap = {};
-    const bySvc = (state.data && state.data.stats && state.data.stats.by_service) || [];
-    bySvc.forEach((b) => { healthMap[b.service_id] = b; });
-    $("svcCount").textContent = svcs.length ? svcs.length + " 个" : "";
-    if (!svcs.length) {
-      box.innerHTML = '<div class="empty">还没有平台。点击「添加平台」开始，或运行 signpilot demo 体验。</div>';
-      return;
-    }
-    box.innerHTML = svcs.map((s) => {
-      const isBuiltin = s.runtime === "python";
-      const missing = s.missing_secrets || [];
-      const st = s.last_status || "";
-      const simple = state.mode !== "advanced";
-      const chipCls = st === "FAILED" ? "err" : (OK_STATUS.includes(st) ? "ok" : "");
-      const chipText = st ? statusLabel(st, simple) : (missing.length ? "待填登录信息" : "未运行");
-      let amt = "";
-      if (st === "CLAIMED" && s.last_amount_real) amt = '<span class="amt">+' + esc(s.last_amount_real) + "</span>";
-      else if (st === "CLAIMED" && s.last_amount_estimated) amt = '<span class="amt">≈' + esc(s.last_amount_estimated) + "</span>";
-      const tags = [
-        isBuiltin ? '<span class="tag brand simple-only">免设置</span>' : "",
-        s.risk === "high" ? '<span class="tag warn">高风险</span>' : "",
-        (!s.enabled && s.disabled_reason) ? '<span class="tag warn">' + esc(s.disabled_reason) + "</span>" : "",
-        missing.length ? '<span class="tag warn">缺少登录信息</span>' : "",
-        (s.days_left != null && s.days_left <= 14) ? '<span class="tag warn">' + (s.days_left <= 0 ? "已到期" : s.days_left + " 天后到期") + "</span>" : "",
-        '<span class="tag advanced-only">' + esc(TRUST_LABEL[s.trust] || s.trust) + "</span>",
-        '<span class="tag advanced-only">' + esc(RISK_LABEL[s.risk] || s.risk) + "</span>",
-      ].join("");
-      const msg = (!s.enabled && s.disabled_reason)
-        ? s.disabled_reason
-        : (missing.length
-          ? "填入登录信息后即可领取"
-          : (simple ? friendlyMsg({ status: st, message: s.last_message, error_code: s.last_error_code }) : (s.last_message || s.description || "还没运行过")));
-      const h = healthMap[s.id];
-      const metaParts = [
-        esc(s.id), esc(isBuiltin ? "内置适配器" : s.runtime),
-        esc((s.hosts || []).join(", ") || "本机登录态"),
-      ];
-      if (h && h.success_rate != null) metaParts.push("成功率 " + esc(h.success_rate) + "%");
-      if (s.expires_at) metaParts.push("到期 " + esc(s.expires_at));
-      if (s.redeem_note) metaParts.push(esc(s.redeem_note));
-      const meta = '<div class="svc-meta advanced-only">' + metaParts.join(" · ") + "</div>";
-      const actions = missing.length
-        ? '<button class="btn btn-sm btn-primary" data-act="vault" data-id="' + esc(s.id) + '">填入密钥</button>'
-        : [
-            '<button class="btn btn-sm advanced-only" data-act="status" data-id="' + esc(s.id) + '">查状态</button>',
-            s.runtime === "http" ? '<button class="btn btn-sm advanced-only" data-act="heal" data-id="' + esc(s.id) + '">自愈</button>' : "",
-            !isBuiltin ? '<button class="btn btn-sm advanced-only" data-act="yaml" data-id="' + esc(s.id) + '">YAML</button>' : "",
-            !isBuiltin ? '<button class="btn btn-sm advanced-only btn-danger-ghost" data-act="delete" data-id="' + esc(s.id) + '">删除</button>' : "",
-            '<button class="btn btn-sm btn-primary" data-act="claim" data-id="' + esc(s.id) + '">领取</button>',
-          ].filter(Boolean).join("");
-      return '<div class="service' + (s.enabled ? "" : " disabled") + '">' +
-        '<div class="svc-avatar">' + esc((s.name || s.id || "?").slice(0, 1).toUpperCase()) + "</div>" +
-        '<div class="svc-main">' +
-          '<div class="svc-title-row"><span class="svc-name">' + esc(s.name) + "</span>" + tags + "</div>" +
-          '<div class="svc-msg" title="' + esc(msg) + '">' + esc(msg) + "</div>" + meta +
-        "</div>" +
-        '<div class="svc-side">' +
-          '<span class="chip ' + chipCls + '">' + esc(chipText) + "</span>" + amt +
-          '<div class="svc-actions">' + actions +
-            '<label class="switch" title="是否参与一键领取"><input type="checkbox" data-act="toggle" data-id="' + esc(s.id) + '" ' + (s.enabled ? "checked" : "") + '/><span class="slider"></span></label>' +
-          "</div>" +
-        "</div>" +
-      "</div>";
-    }).join("");
-    box.querySelectorAll("[data-act]").forEach((el) => {
-      const act = el.getAttribute("data-act");
-      const id = el.getAttribute("data-id");
-      if (act === "toggle") {
-        el.onchange = async () => {
-          try { await api("/api/service/toggle", { id, enabled: el.checked }); await refresh(); }
-          catch (e) { toast(e.message, true); }
-        };
-      } else if (act === "claim") el.onclick = () => claim([id]);
-      else if (act === "status") el.onclick = () => checkStatus([id]);
-      else if (act === "heal") el.onclick = () => heal(id);
-      else if (act === "delete") el.onclick = () => deleteService(id);
-      else if (act === "yaml") el.onclick = () => openYaml(id);
-      else if (act === "vault") el.onclick = () => openVaultModal(id);
-    });
+  const FILTERS = { active: "已启用", todo: "待处理", done: "已完成", off: "已停用" };
+  const DAILY_LABEL = { ...ST, UNKNOWN: "待查询", DISABLED: "已停用", MISSING: "待配置", UNVERIFIED: "未核验" };
+
+  function canClaim(s) {
+    return s.daily.can_batch;
   }
 
+  function targets() {
+    return state.visible.filter(canClaim).map((s) => s.id);
+  }
+
+  function updateActions() {
+    const count = targets().length;
+    const blocked = !state.data || state.offline || state.busy || state.data.active;
+    const running = state.busy || (state.data && state.data.active);
+    $("claimLabel").textContent = running && !state.checking ? "处理中…" : "领取待办";
+    $("btnClaimAll").disabled = blocked || !count;
+    $("btnClaimAll").hidden = !!state.data && !count;
+    $("btnClaimAll").title = "领取当前列表中 " + count + " 个平台的待办";
+    $("btnCheck").classList.toggle("btn-primary", !count);
+    $("btnCheck").classList.toggle("checking", !!state.checking);
+    $("btnCheck").hidden = !!state.data && !state.visible.some((s) => s.daily.can_check);
+    $("btnCheck").disabled = blocked || $("btnCheck").hidden;
+    $("btnCheck").parentElement.hidden = $("btnCheck").hidden && $("btnClaimAll").hidden;
+    $("btnCheck").title = "仅查询当前列表中支持状态查询的平台，不领取";
+    $("serviceList").inert = !!blocked;
+  }
+
+  function serviceHint(s) {
+    const d = s.daily;
+    if (!s.enabled) return s.disabled_reason || "重新启用后可参与领取";
+    if (d.status === "MISSING") return "请先补充平台登录信息";
+    if (d.check_error === "AUTH_EXPIRED" || d.error_code === "AUTH_EXPIRED") {
+      return s.runtime === "python" ? "请在客户端重新登录后刷新" : "请更新登录信息后刷新";
+    }
+    if (d.check_error || d.status === "FAILED") return ERROR_TEXT[d.check_error || d.error_code] || "请查看最近记录或稍后再查询";
+    if (d.status === "UNVERIFIED") return "暂未核验，请查询平台状态";
+    if (d.status === "UNAVAILABLE") return "当前无可领奖励，请确认活动时间与资格";
+    if (d.completed) return d.received ? "今日已核验到账 +" + d.received : "已确认完成，未记录新增金额";
+    if (d.status === "READY") return "平台确认可以领取";
+    return d.can_check ? "点击查询获取今天的状态" : "此配方未提供状态查询";
+  }
+
+  // Only these local, decorative glyphs are used. Platform names remain text.
+  const MARKS = {
+    qoder_cn: '<path d="M20 12a8 8 0 1 1-8-8h2a6 6 0 0 1 6 6zM13 13l7 7"/>',
+    trae_cn: '<path d="m4 6 8-3 8 3v10l-8 5-8-5zm0 0 8 4 8-4m-8 4v11"/>',
+    demo_reader: '<path d="M12 6c-2-2-6-2-9-1v13c3-1 7-1 9 1 2-2 6-2 9-1V5c-3-1-7-1-9 1Zm0 0v13"/>',
+    demo_station: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0"/>',
+  };
+  function serviceMark(s) {
+    const known = Object.prototype.hasOwnProperty.call(MARKS, s.id);
+    const icon = known
+      ? '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">' + MARKS[s.id] + '</svg>'
+      : esc(Array.from(s.name || s.id)[0]);
+    return '<span aria-hidden="true" class="svc-avatar' + (known ? ' mark-' + s.id : '') + '">' + icon + '</span>';
+  }
+
+  function quotaValue(q) {
+    if (!q) return "未获取";
+    return esc(q.remaining) + (q.limit != null ? " / " + esc(q.limit) : "") + " " + esc(q.unit);
+  }
+
+  function refreshTime(d) {
+    if (!d.next_refresh) return "";
+    return (d.next_refresh.slice(0, 10) === d.date ? "今天 " : "明天 ") + d.next_refresh.slice(11) + " 刷新";
+  }
+
+  function rowKey(id) { return state.mode + ":" + id; }
+
+  function serviceRow(s, health) {
+    const d = s.daily;
+    const isBuiltin = s.runtime === "python";
+    const advanced = state.mode === "advanced";
+    const expanded = state.expanded.get(rowKey(s.id)) ?? advanced;
+    const id = esc(s.id);
+    const name = esc(s.name);
+    const button = (act, label, cls = "") => '<button class="btn btn-sm ' + cls + '" data-act="' + act +
+      '" data-id="' + id + '" aria-label="' + label + ' ' + name + '">' + label + '</button>';
+    const hasError = d.check_error || ["FAILED", "MISSING", "UNVERIFIED"].includes(d.status);
+    const tone = hasError ? "issue" : (d.completed || d.status === "READY" ? "success" : "");
+    const status = hasError || d.status === "DISABLED" ? serviceHint(s) : (DAILY_LABEL[d.status] || d.status);
+    const hints = [status];
+    if (d.completed && d.received) hints.push("到账 +" + d.received);
+    if (s.enabled && !d.completed && s.risk !== "low") hints.push(s.risk === "high" ? "高风险，每次确认" : "每次需确认");
+    if (s.days_left != null && s.days_left <= 14) hints.push(s.days_left <= 0 ? "已到期" : s.days_left + " 天后到期");
+    const last = s.last_run_at ? s.last_run_at.slice(5, 16) + " · " + (ST[s.last_status] || s.last_status) : "暂无记录";
+    const actions = [], tools = [];
+    if (d.can_check) actions.push(button("status", "查询", "btn-ghost"));
+    if (s.enabled && !isBuiltin && (s.secrets || []).length) {
+      const missing = d.status === "MISSING";
+      const keyButton = button("vault", missing ? "填入密钥" : "更新密钥");
+      if (missing || d.error_code === "AUTH_EXPIRED" || d.check_error === "AUTH_EXPIRED") actions.push(keyButton);
+      else tools.push(keyButton);
+    }
+    if (canClaim(s)) actions.push(button("claim", d.status === "FAILED" ? "重试" : "领取", "claim-one"));
+    else if (advanced && s.enabled && d.status !== "MISSING") tools.push(button("claim", "再次执行"));
+    if (advanced && !isBuiltin) {
+      if (s.runtime === "http") tools.push(button("heal", "自愈"));
+      tools.push(button("yaml", "YAML"), button("delete", "删除", "btn-danger-ghost"));
+    }
+    if (!s.unavailable_reason) tools.push('<label class="toggle">参与领取<span class="switch"><input type="checkbox" aria-label="启用 ' +
+      name + '" data-act="toggle" data-id="' + id + '" ' + (s.enabled ? "checked" : "") + '/><span class="slider"></span></span></label>');
+
+    const fields = [["上次领取", esc(last)], ["剩余额度", quotaValue(d.quota)],
+      ["状态查询", d.checked_at ? esc(d.checked_at.slice(11, 16)) + " 已查询" : (d.can_check ? "未查询" : "不支持")]];
+    if (d.next_refresh) fields.push(["平台刷新", esc(refreshTime(d)) + " (UTC" + esc(d.utc_offset) + ")"]);
+    const meta = [s.id, TRUST_LABEL[s.trust], RISK_LABEL[s.risk], (s.hosts || []).join(", "),
+      health ? "成功率 " + health.success_rate + "%" : "", s.expires_at, s.redeem_note].filter(Boolean);
+    const balance = d.quota ? '<div class="balance"><span>剩余</span> ' + quotaValue(d.quota) + '</div>' : "";
+    const next = s.enabled && d.next_refresh ? '<div class="refresh-time" title="UTC' + esc(d.utc_offset) + '">' +
+      esc(refreshTime(d)) + '</div>' : "";
+    return '<article class="service' + (s.enabled ? "" : " disabled") + '">' +
+      '<div class="service-line">' + serviceMark(s) +
+      '<div class="svc-main"><div class="svc-name">' + name + '</div><div class="svc-msg ' + tone + '">' +
+      '<span>' + esc(hints[0]) + '</span>' + (hints.length > 1 ? " · " + esc(hints.slice(1).join(" · ")) : "") + '</div></div>' +
+      '<div class="quota-cell">' + balance + next + '</div><div class="svc-actions">' + actions.join("") +
+      '<button class="icon-btn disclosure" aria-expanded="' + expanded + '" aria-label="' + name + ' 详情" aria-controls="details-' +
+      id + '" data-act="details" data-id="' + id + '" title="查看详情与启用设置">' +
+      '<svg class="chevron" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>' +
+      '</div></div><div class="service-details" id="details-' + id + '"' + (expanded ? '' : ' hidden') + '>' +
+      '<dl>' + fields.map(([label, value]) => '<div><dt>' + label + '</dt><dd>' + value + '</dd></div>').join("") + '</dl>' +
+      '<div class="detail-note">' + esc(serviceHint(s)) + '</div>' +
+      (advanced ? '<div class="svc-meta">' + esc(meta.join(" · ")) + '</div>' : "") +
+      (tools.length ? '<div class="detail-tools">' + tools.join("") + '</div>' : "") + '</div></article>';
+  }
+
+  function renderOverview(grouped, next) {
+    const total = grouped.active.length;
+    const done = grouped.done.length;
+    const count = grouped.todo.length;
+    const ring = $("progressRing");
+    const value = done + " / " + total;
+    if (ring.getAttribute("aria-valuetext") !== value) {
+      $("progressCount").innerHTML = '<b>' + done + '</b><span>/</span>' + total;
+      ring.style.setProperty("--progress", total ? (100 * done / total) + "%" : "0%");
+      ring.setAttribute("aria-valuemax", String(total || 1));
+      ring.setAttribute("aria-valuenow", String(done));
+      ring.setAttribute("aria-valuetext", value);
+    }
+    $("todayTitle").textContent = !total ? "暂无启用平台" : count ? "今日待办 " + count + " 项" : "今日已完成";
+    const date = new Date();
+    $("localDate").textContent = date.toLocaleDateString("zh-CN", {month: "long", day: "numeric"}) +
+      " " + date.toLocaleDateString("zh-CN", {weekday: "short"});
+    $("scheduleText").textContent = next.enabled ? "下次 " + next.time : "设置定时";
+  }
+  function renderServices(svcs) {
+    const active = svcs.filter((s) => s.enabled);
+    const grouped = { active, todo: active.filter((s) => !s.daily.completed),
+      done: active.filter((s) => s.daily.completed), off: svcs.filter((s) => !s.enabled) };
+    renderOverview(grouped, state.data.schedule_next || {});
+    $("filters").querySelectorAll("button").forEach((btn) => {
+      const key = btn.dataset.filter;
+      btn.title = FILTERS[key] + " " + grouped[key].length + " 个平台";
+      btn.setAttribute("aria-pressed", String(key === state.filter));
+    });
+    state.visible = grouped[state.filter];
+    const box = $("serviceList");
+    const health = new Map((state.data.stats.by_service || []).map((b) => [b.service_id, b]));
+    const empty = {active: grouped.off.length ? "没有已启用的平台。可在「已停用」中开启，或添加新平台。" : "请先添加平台。",
+      todo: "没有待处理的平台", done: "今天还没有已核验的领取记录", off: "没有已停用的平台"};
+    const html = state.visible.map((s) => serviceRow(s, health.get(s.id))).join("") ||
+      '<div class="empty">' + empty[state.filter] + '</div>';
+    // Preserve keyboard focus and avoid replacing rows every three seconds.
+    if (state.rowsHtml !== html) {
+      const previous = box.contains(document.activeElement) ? document.activeElement.dataset : null;
+      state.rowsHtml = html;
+      box.innerHTML = html;
+      if (previous && previous.id) {
+        const same = Array.from(box.querySelectorAll("[data-act]")).find((el) =>
+          el.dataset.id === previous.id && el.dataset.act === previous.act);
+        if (same) same.focus({ preventScroll: true });
+      }
+    }
+    $("svcCount").textContent = "显示 " + state.visible.length + " / " + svcs.length + " 个平台";
+
+    updateActions();
+  }
+
+  $("serviceList").addEventListener("click", (event) => {
+    const el = event.target.closest("button[data-act]") ||
+      event.target.closest(".service-line")?.querySelector(".disclosure");
+    if (!el || state.busy) return;
+    const { act, id } = el.dataset;
+    if (act === "details") {
+      const show = el.getAttribute("aria-expanded") !== "true";
+      state.expanded.set(rowKey(id), show);
+      el.setAttribute("aria-expanded", String(show));
+      $(el.getAttribute("aria-controls")).hidden = !show;
+    } else if (act === "claim") claim([id]);
+    else if (act === "status") checkStatus([id]);
+    else if (act === "heal") heal(id);
+    else if (act === "delete") deleteService(id);
+    else if (act === "yaml") openYaml(id);
+    else if (act === "vault") openVaultModal(id);
+  });
+  $("serviceList").addEventListener("change", async (event) => {
+    const el = event.target;
+    if (el.dataset.act !== "toggle") return;
+    el.disabled = true;
+    try {
+      const res = await api("/api/service/toggle", { id: el.dataset.id, enabled: el.checked });
+      if (!res.ok) throw new Error(res.message || "操作失败");
+      if (el.checked) state.filter = "active";
+      state.rowsHtml = null;
+      await refresh();
+    } catch (err) { el.checked = !el.checked; toast(err.message, true); }
+    finally { el.disabled = false; }
+  });
   // ---------------- 最近记录（简单模式） ----------------
   function renderRecent() {
     const box = $("recentSimple");
     const rows = (state.ledger || []).filter((r) => r.status !== "DUPLICATE").slice(0, 5);
+    $("recentCount").textContent = rows.length ? String(rows.length) : "";
     if (!rows.length) {
-      box.innerHTML = '<div class="empty">还没有记录。点击右上角「一键领取」开始。</div>';
+      box.innerHTML = '<div class="empty">暂无领取记录。可先刷新平台状态，再领取奖励。</div>';
       return;
     }
     box.innerHTML = rows.map((r) => {
@@ -221,7 +366,7 @@
       let amt = "";
       if (r.status === "CLAIMED" && r.amount_real) amt = "+" + esc(r.amount_real);
       else if (r.status === "CLAIMED" && r.amount_estimated) amt = "≈" + esc(r.amount_estimated);
-      const msg = state.mode === "advanced" ? (r.message || ST[r.status] || r.status) : friendlyMsg(r);
+      const msg = friendlyMsg(r);
       return '<div class="recent-row">' +
         '<span class="recent-dot ' + cls + '"></span>' +
         '<div style="min-width:0"><div class="recent-name">' + esc(r.service_name || r.service_id) + "</div>" +
@@ -353,27 +498,20 @@
     $("devMeta").textContent = "数据目录：" + home + " · 版本 v" + (d.version || "2.1") + " · MCP: signpilot mcp";
   }
 
-  // ---------------- 首次引导 / 演示 / 安全演示 ----------------
-  function obGet(k) { try { return localStorage.getItem(k) === "1"; } catch (_) { return false; } }
-  function obSet(k) { try { localStorage.setItem(k, "1"); } catch (_) {} }
-
-  function renderOnboard() {
-    const card = $("onboard");
-    if (!card) return;
-    let hidden = false;
-    try { hidden = localStorage.getItem("sp-onboarded") === "1"; } catch (_) {}
-    card.style.display = hidden ? "none" : "";
-    [1, 2, 3].forEach((n) => {
-      const el = card.querySelector('[data-step="' + n + '"]');
-      if (el) el.classList.toggle("done", obGet("sp-ob" + n));
-    });
+  // ---------------- 使用指南与演示 ----------------
+  function showGuide() {
+    const steps = [
+      ["查询", "登录本机客户端，点击「刷新状态」查询当前列表。只读结果最多保留 5 分钟。"],
+      ["领取", "行内「领取」只处理一个平台。「领取待办」只处理当前列表中符合条件的平台。"],
+      ["授权", "首次及每次中高风险领取都需要核对桌面弹窗并输入确认码。低风险授权可以在高级模式撤销。"],
+      ["查看详情", "展开平台查看上次领取、剩余额度和启用开关。平台未返回余额时显示「未获取」。"],
+      ["定时", "在设置中按电脑本地时间安排任务。平台的刷新时间按该平台时区显示。"],
+    ];
+    const html = steps.map(([title, text]) =>
+      '<div class="guide-item"><strong>' + title + '</strong><p>' + text + '</p></div>').join("");
+    openFormModal("使用指南", "", html, "知道了", closeModal);
+    $("modalCancel").hidden = true;
   }
-
-  function closeOnboard() {
-    obSet("sp-onboarded");
-    renderOnboard();
-  }
-
   async function runDemo() {
     if (state.busy) return;
     setBusy(true);
@@ -439,6 +577,7 @@
 
   // ---------------- 弹窗基础 ----------------
   function openFormModal(title, desc, bodyHtml, okText, onOk) {
+    $("modalCancel").hidden = false;
     $("modalTitle").textContent = title;
     $("modalDesc").textContent = desc || "";
     $("modalBody").innerHTML = bodyHtml;
@@ -468,6 +607,8 @@
   }
 
   function closeModal() {
+    const code = $("modalBody").querySelector("[data-approval-code]");
+    if (code) code.value = "";
     $("modal").classList.remove("open");
     $("modal").setAttribute("aria-hidden", "true");
     state.modalOk = null;
@@ -527,11 +668,8 @@
   // ---------------- 领取 / 查询 / 自愈 ----------------
   function setBusy(busy) {
     state.busy = busy;
-    const btn = $("btnClaimAll");
-    if (btn) {
-      btn.disabled = busy;
-      btn.textContent = busy ? "执行中…" : "一键领取";
-    }
+    if (busy) state.generation++;
+    updateActions();
   }
 
   function summarize(res) {
@@ -552,30 +690,45 @@
     if (note && note.error) toast("通知发送失败：" + note.error, true);
   }
 
-  async function claim(ids, approvalCode) {
+  function confirmBatch(scopes, approvalId) {
+    openConfirm(scopes, async () => {
+      const inp = $("modalBody").querySelector("[data-approval-code]");
+      const code = inp.value.trim();
+      if (!/^\d{6}$/.test(code)) { toast("请输入桌面弹窗显示的 6 位确认码", true); return; }
+      closeModal();
+      await claim(scopes.map((s) => s.service), code, approvalId);
+    });
+    const field = $("modalBody").querySelector("[data-approval-code]");
+    field.focus();
+    field.onkeydown = (event) => { if (event.key === "Enter") $("modalOk").click(); };
+  }
+
+  async function claim(ids, approvalCode, approvalId) {
     if (state.busy) return;
+    if (!ids || !ids.length) { toast("没有可批量领取的平台"); return; }
     setBusy(true);
     try {
-      const payload = { ids: ids || null };
-      if (approvalCode) payload.approval_code = approvalCode;
+      const payload = { ids };
+      if (approvalCode) {
+        payload.approval_code = approvalCode;
+        payload.approval_id = approvalId;
+      }
       const res = await api("/api/claim", payload);
       if (res.needs_confirmation && res.needs_confirmation.length) {
         if (res.results && res.results.length) handleResult(res);
-        openConfirm(res.needs_confirmation, async () => {
-          const inp = $("modalBody").querySelector("[data-approval-code]");
-          const code = inp ? String(inp.value || "").trim() : "";
-          if (!/^\d{6}$/.test(code)) { toast("请输入桌面弹窗显示的 6 位确认码", true); return; }
-          closeModal();
-          await claim(ids, code);
-        });
+        if (!res.prompt_shown) {
+          toast(res.approval_hint || "当前进程无法弹窗，请使用本机 Windows 桌面端进行授权。", true);
+          return;
+        }
+        confirmBatch(res.needs_confirmation, res.approval_id);
         return;
       }
       handleResult(res);
     } catch (e) {
       toast(e.message, true);
     } finally {
-      setBusy(false);
       await refresh();
+      setBusy(false);
     }
   }
 
@@ -594,16 +747,21 @@
   }
 
   async function checkStatus(ids) {
-    if (state.busy) return;
+    if (state.busy || !ids || !ids.length) return;
+    state.checking = true;
     setBusy(true);
     try {
-      const res = await api("/api/status", { ids: ids || null });
-      handleResult(res);
+      const res = await api("/api/status", { ids });
+      if (!res.ok) { toast(res.message || "查询失败", true); return; }
+      const results = res.results || [];
+      const failed = results.filter((r) => r.status === "FAILED").length;
+      toast("已查询 " + results.length + " 个平台" + (failed ? "，其中 " + failed + " 个失败" : "，未执行领取"), !!failed);
     } catch (e) {
       toast(e.message, true);
     } finally {
-      setBusy(false);
       await refresh();
+      state.checking = false;
+      setBusy(false);
     }
   }
 
@@ -802,7 +960,8 @@
       const installed = r.installed || [];
       renderAgentList(installed, null);
       showMsg("agentMsg", installed.length ? ("共识别到 " + installed.length + " 个本机 AI 工具/扩展") : "没有扫描到常见的第三方 AI 工具", installed.length ? "ok" : "");
-      const nativeIds = installed.filter((a) => a.support === "native" && a.recipe_id).map((a) => a.recipe_id);
+      const enabled = new Set((state.data?.services || []).filter((s) => s.daily.can_check).map((s) => s.id));
+      const nativeIds = installed.filter((a) => a.support === "native" && enabled.has(a.recipe_id)).map((a) => a.recipe_id);
       if (nativeIds.length) {
         showMsg("agentMsg", "正在只读查询内置平台今日状态…", "ok");
         const chk = await api("/api/agents/check", { ids: nativeIds });
@@ -826,7 +985,10 @@
     }
     box.innerHTML = installed.map((a) => {
       let right = "";
-      if (a.support === "native" && a.recipe_id) {
+      const service = state.data?.services.find((s) => s.id === a.recipe_id);
+      if (a.support === "disabled" || (a.support === "native" && !service?.enabled)) {
+        right = '<span class="muted">已停用</span>';
+      } else if (a.support === "native" && a.recipe_id) {
         const r = checks && checks[a.recipe_id];
         let chip = '<span class="chip">查询中</span>';
         if (r) {
@@ -834,7 +996,7 @@
           const txt = r.status === "ALREADY" ? "今天已领" : (r.status === "READY" ? "今天可领" : (r.status === "FAILED" ? (r.error_code === "TIMEOUT" ? "查询超时" : "未登录/不可用") : (ST[r.status] || r.status)));
           chip = '<span class="chip ' + cls + '" title="' + esc(r.message || "") + '">' + esc(txt) + "</span>";
         }
-        right = chip + '<button class="btn btn-sm btn-primary" data-agent-claim="' + esc(a.recipe_id) + '">领取</button>';
+        right = chip + (r && r.status === "READY" ? '<button class="btn btn-sm btn-primary" data-agent-claim="' + esc(a.recipe_id) + '">领取</button>' : "");
       } else if (a.support === "url") {
         right = '<span class="muted">未内置</span><button class="btn btn-sm" data-agent-url="' + esc(a.points_url || "") + '">自动检测</button>';
       } else {
@@ -925,6 +1087,7 @@
     $("setNotifyType").value = cfg.notify_type || "custom";
     $("setWebhook").value = "";
     $("setAutostart").checked = !!d.autostart;
+    $("setAutostart").disabled = !!d.demo;
     $("setAllowCode").checked = !!cfg.allow_local_code;
     $("setAutoExit").checked = !!cfg.auto_exit;
     $("setTheme").value = document.documentElement.getAttribute("data-theme") || "light";
@@ -970,7 +1133,9 @@
       if (hook) await api("/api/vault/set", { key: "notify.webhook", value: hook });
       const aiKey = ($("setAiKey").value || "").trim();
       if (aiKey) await api("/api/vault/set", { key: "ai.key", value: aiKey });
-      await api("/api/autostart", { enabled: $("setAutostart").checked });
+      if (!state.data.demo && $("setAutostart").checked !== state.data.autostart) {
+        await api("/api/autostart", { enabled: $("setAutostart").checked });
+      }
       applyTheme(theme);
       toast("设置已保存");
       await refresh();
@@ -1006,7 +1171,14 @@
   // ---------------- 事件绑定 ----------------
   $("modeSimple").onclick = () => setMode("simple", true);
   $("modeAdvanced").onclick = () => setMode("advanced", true);
-  $("btnClaimAll").onclick = () => claim(null);
+  $("btnClaimAll").onclick = () => claim(targets());
+  $("scheduleLink").onclick = openSettings;
+  $("btnCheck").onclick = () => checkStatus(state.visible.filter((s) => s.daily.can_check).map((s) => s.id));
+  $("filters").onclick = (event) => {
+    if (!event.target.dataset.filter || !state.data) return;
+    state.filter = event.target.dataset.filter;
+    renderServices(state.data.services || []);
+  };
   $("btnDemo").onclick = runDemo;
   $("btnSecurityDemo").onclick = runSecurityDemo;
   $("btnClearLoginProfile").onclick = () => {
@@ -1019,10 +1191,12 @@
     });
   };
   $("btnPullLedger").onclick = pullCloudLedger;
-  $("btnOnboardClose").onclick = closeOnboard;
-  $("ob1").onclick = () => { obSet("sp-ob1"); renderOnboard(); openAgentModal(); };
-  $("ob2").onclick = () => { obSet("sp-ob2"); renderOnboard(); openAddModal(); };
-  $("ob3").onclick = () => { obSet("sp-ob3"); renderOnboard(); claim(null); };
+  $("btnGuide").onclick = showGuide;
+  $("toggleRecent").onclick = () => {
+    const list = $("recentSimple");
+    list.hidden = !list.hidden;
+    $("toggleRecent").setAttribute("aria-expanded", String(!list.hidden));
+  };
   $("btnScanAgents").onclick = openAgentModal;
   $("agentModalClose").onclick = closeAgentModal;
   $("agentModalOk").onclick = closeAgentModal;
@@ -1070,6 +1244,8 @@
   // ---------------- 初始化 ----------------
   let savedTheme = "light";
   let savedMode = "simple";
+  let themeOverride = false;
+  let initialModal = "";
   try {
     savedTheme = localStorage.getItem("sp-theme") || "light";
     savedMode = localStorage.getItem("sp-mode") || "simple";
@@ -1077,16 +1253,11 @@
   try {
     const q = new URLSearchParams(location.search);
     const qt = q.get("theme");
-    if (qt === "dark" || qt === "light") savedTheme = qt;
+    if (qt === "dark" || qt === "light") { savedTheme = qt; themeOverride = true; }
     const qm = q.get("mode");
     if (qm === "advanced" || qm === "simple") savedMode = qm;
-    if (q.get("onboard") === "0") {
-      try { localStorage.setItem("sp-onboarded", "1"); } catch (_) {}
-    }
-    const modal = q.get("modal");
-    if (modal === "add") openAddModal();
-    else if (modal === "settings") openSettings();
-    else if (modal === "agents") openAgentModal();
+
+    initialModal = q.get("modal");
   } catch (_) {}
   applyTheme(savedTheme);
   setMode(savedMode, false);

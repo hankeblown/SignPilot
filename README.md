@@ -7,12 +7,12 @@
   <a href="#"><img alt="Zero runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-10b981"></a>
   <a href="#mcp-server"><img alt="MCP Native" src="https://img.shields.io/badge/MCP-native-0f172a"></a>
   <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/License-MIT-yellow"></a>
-  <a href="#测试与质量"><img alt="Tests" src="https://img.shields.io/badge/tests-155%20passing-10b981"></a>
-  <a href="https://github.com/hankeblown/SignPilot/releases/latest"><img alt="Latest Release" src="https://img.shields.io/badge/release-v2.5.2-0f172a"></a>
+  <a href="#测试与质量"><img alt="Tests" src="https://img.shields.io/badge/offline%20tests-197-10b981"></a>
+  <a href="https://github.com/hankeblown/SignPilot/releases/latest"><img alt="Latest Release" src="https://img.shields.io/github/v/release/hankeblown/SignPilot"></a>
 </p>
 
 <p align="center">
-  <b>每天自动领取 Trae、Qoder 等 AI 工具的免费积分/额度，并用可验证账本记清楚真实到账。</b><br/>
+  <b>集中查看 AI 工具的每日奖励、剩余额度和领取记录。核对待办后，再决定领取哪些奖励。</b><br/>
   本地优先 · 密钥只存本机 · 6 位确认码人工授权 · 有限自愈 · 哈希链账本 · MCP 可选接入
 </p>
 
@@ -27,7 +27,7 @@
 
 > **定位说明**：SignPilot 2.x 是**面向开发者的实验性工具，不面向普通用户**。它专注解决“同时使用多个 AI 工具时，每日免费积分/额度分散、容易漏领，又不想把 Cookie 交给第三方”的问题；使用它需要能运行命令行、理解授权范围与能力配置。它不是通用签到脚本市场，也不提供多账号刷分。
 >
-> 当前版本：v2.5.2 · [GitHub Releases](https://github.com/hankeblown/SignPilot/releases)
+> 当前版本 **v2.6.1** · [Windows 下载与校验值](https://github.com/hankeblown/SignPilot/releases/tag/v2.6.1) · [更新记录](CHANGELOG.md)
 
 ---
 
@@ -37,9 +37,9 @@
 
 SignPilot 在你的电脑上做三件事：
 
-1. **自动领取**：读取本机已登录 AI 客户端的登录态（无需手动复制 Cookie），按设定时间领取每日积分/额度。
-2. **把最终授权留在人类手里**：首次或中高风险领取会在桌面弹出 6 位一次性确认码，只有你读出并输入/告知助手后才执行；AI 不能自行确认。
-3. **真实到账可验证**：每次领取都做严格断言与二次核验，真实到账与估算严格分开，写入可校验的哈希链账本；密钥、账本与日志都只留在本机。
+1. **查状态。** 在「额度看板」查看今日进度、上次领取和平台刷新时间。只有接口明确提供余额时才显示数值，查不到时显示「未获取」。
+2. **处理待办。** 可以逐个平台领取，也可以批量处理。首次授权和每次中高风险领取都需要桌面确认码。定时执行同样遵守授权规则。
+3. **核对到账。** 看板分开显示已核验奖励和账户余额。高级模式提供回执、估算值和账本校验，方便排查失败。
 
 **它不做什么**：不卖 Cookie、不共享账号、不做多账号刷分、不绕过验证码；也不承诺覆盖所有 AI 工具——当前内置平台与验证状态见下表，其他平台需要你通过 cURL、网址检测或登录小窗口自行添加。
 
@@ -47,10 +47,10 @@ SignPilot 在你的电脑上做三件事：
 
 ## 真实使用效果
 
-<p align="center"><img src="docs/assets/demo.gif" alt="SignPilot 60 秒演示：扫描本机 → 一键领取 → 高级模式账本" width="88%" /></p>
-<p align="center"><sub>演示动图：简单模式 → 扫描本机 → 高级模式账本与自愈 → 设置（定时 / 通知 / AI 配方助手 / 云端账本）</sub></p>
+<p align="center"><img src="docs/assets/dashboard.png" alt="SignPilot v2.6.1 简洁首页，两个已启用平台正在等待查询" width="96%" /></p>
+<p align="center"><sub><a href="docs/assets/dashboard-dark.png">深色主题</a> · <a href="docs/assets/dashboard-mobile.png">窄屏界面</a> · <a href="docs/assets/dashboard-advanced.png">高级模式</a> · <a href="docs/assets/daily-board.png">模拟到账</a></sub></p>
 
-> 动图与「试用演示」使用本地模拟平台（Demo 积分站），演示数据写入隔离目录，**不计入真实账本**；真实平台需要本机已登录对应 AI 客户端。
+> 首页截图来自 Windows 版的独立测试目录，未连接真实账户。运行 `SignPilot.exe demo --open` 可查看两笔模拟奖励，合计 25 分。只有积分站提供余额。模拟数据**不计入真实账本**。
 
 ---
 
@@ -59,12 +59,12 @@ SignPilot 在你的电脑上做三件事：
 | 平台 | 能做什么 | 授权与风险 | 验证状态（截至 2026-12-28） |
 |---|---|---|---|
 | **Trae CN** | 读取本机登录态，每日签到积分，支持状态查询与二次核验 | 中风险：每次领取都需桌面弹窗 6 位确认码 | 代码与离线测试通过；尚未用真实账户复测 |
-| **Qoder CN** | 读取本机登录态，每日领取 Credits（每日 10:00 刷新；仅限试用期/个人付费/会员卡账号） | 中风险：每次领取都需确认码 | 代码与离线测试通过；尚未用真实账户复测 |
+| **Qoder CN** | 本机活动状态和领取。适配器参考每天 10:00（UTC+8），以平台实际活动为准 | 中风险，每次确认 | 已验证模拟响应中的活动匹配与金额处理，尚未用真实账户复测 |
 | **WorkBuddy** | 原每日签到适配器 | 高风险：已禁用（旧实现会动态执行外部脚本） | 已禁用；请改用网页配方或登录小窗口 |
 | **任意 HTTP 平台** | cURL 导入、网址自动检测、登录小窗口；可接入云端托管 | 按你声明的权限与风险执行 | 自行添加，取决于目标站点当前接口 |
-| **Demo 积分站** | 本地模拟平台，用于 60 秒演示与测试 | 仅本地模拟，数据写入隔离目录 | 155 项离线测试覆盖 |
+| **Demo 积分站 / 阅读站** | 模拟余额、缺失余额、接口变更和重复领取 | 仅在本机模拟，独立数据目录 | 离线测试覆盖 |
 
-> 内置适配器读取本机客户端登录态、依赖客户端私有接口，平台改版可能失效。**截至 2026-12-28，Trae CN / Qoder CN 尚未使用真实账户复测线上领取**；欢迎通过 Issue 反馈实际结果，我们会更新此表。v2.5.2 的 155 项离线测试全部通过。
+> 内置适配器依赖本机客户端与其接口，平台改版可能使适配失效。**截至 2026-12-28，Trae CN / Qoder CN 尚未使用真实账户复测线上领取**。这两个适配器查询活动状态，不提供账户总余额。
 
 ---
 
@@ -82,8 +82,8 @@ SignPilot 在你的电脑上做三件事：
 **方式 A：Windows exe**
 
 1. 双击 `SignPilot.exe`：打开本地控制台（独立 Edge 窗口，托盘常驻；关窗不退出）。
-2. 点「试用演示（模拟数据）」：看完整流程 **旧接口失败 → 有限自愈 → 领取 → 二次核验 → 幂等去重 → 哈希链校验**（数据写入隔离目录，不影响真实账本）。
-3. 打开已登录的 Trae CN / Qoder CN 客户端，回到控制台点「扫描本机」→ 选中平台 → 「一键领取」；桌面弹出 6 位确认码后输入即可。中风险平台每次领取都需要本次确认码。
+2. 点击页脚的「试用演示」，体验旧接口失败、有限自愈、领取、二次核验、去重和账本校验。演示使用独立目录。
+3. 在 Trae CN 或 Qoder CN 客户端登录后，回到正式控制台点击「刷新状态」。查看可领取的平台，按需停用其他平台，再点「领取待办」。核对桌面弹窗中的范围并输入本次 6 位确认码。
 
 **方式 B：从源码运行（Python 3.9+，零第三方依赖）**
 
@@ -95,7 +95,14 @@ python -m signpilot demo --open
 
 `demo` 会在本机启动一个模拟积分平台，并完整演示：**旧接口失败 → 自愈编译 → 领取成功 → 二次核验 → 幂等去重 → 价值报告 → 打开控制台**。不需要任何真实账号或 Cookie。
 
-> 演示数据完全写入隔离目录 `<home>/demo`（每次运行重建），**不计入真实账本**，也不会污染真实收益报告、平台列表或自愈统计；需要单独查看演示账本时运行 `signpilot --home ~/.signpilot/demo report`。控制台「试用演示」同样写入 `<home>/demo-sandbox`，并明确标注“模拟数据，不计入真实账本”。
+> 命令行与网页演示分别使用 `<home>/demo` 和 `<home>/demo-sandbox`。目录已存在时会保留原内容，新建带随机后缀的目录。用 `signpilot --home "<本次演示目录>" report` 查看独立账本。每次演示都会保留一份记录。
+
+### 看板上的操作范围
+
+- **「刷新状态」**只查询当前列表中支持查询的平台。查询结果最多保留 5 分钟，过期后可重新查询。打开看板和切换筛选不会自动请求平台。
+- **「领取待办」**只处理当前列表中符合条件的平台。已完成、未核验或需要处理登录问题的平台会被跳过。没有待办时，按钮自动收起。行内「领取」只操作一个平台。
+- **展开平台**可查看余额、上次领取、上次查询和「参与领取」开关。点击「最近记录」可查看最近五条非重复记录。切到「高级」可查看完整回执、配方和授权信息。
+- **「下次定时任务」**按电脑当地时间显示。平台刷新时间来自配方设定，按平台时区显示，不能替代定时计划。只有已授权的低风险项目可以无人值守执行。
 
 ---
 
@@ -157,7 +164,7 @@ SignPilot 的界面聚焦在 AI 工具每日奖励，但底层是一套可复用
 | **云端账本回传与同步** | Actions 输出 `cloud-ledger/latest.json` 快照 + artifact；桌面端 `import-ledger` 或后台定时拉取，幂等合并进本地账本与哈希链；未通过 `cloud.ledger_key` HMAC 验签的账本按未验签降级（真实到账清零） |
 | **试用演示 / 安全演示** | 控制台一键跑完 失败→自愈→领取→幂等→哈希链；演示写入隔离目录 `<home>/demo-sandbox` 并明确标识“模拟数据，不计入真实账本”，不污染真实账本/平台列表/自愈统计；高级设置一键验证 6 类恶意配方全部被拦截（不发真实请求） |
 | **AI 配方助手** | 接入任意 OpenAI 兼容接口，根据 cURL 或一句话描述生成合规 manifest；强制 `runtime: http`、域名与密钥自动归一化、拒绝明文敏感头；未配置 AI 时自动降级本地 cURL 规则 |
-| **价值换算与到期提醒** | 3 步首次引导（扫描本机 → 添加平台/填密钥 → 一键领取并开定时）；积分换算人民币、订阅回本率；`expires_at` 到期提醒 |
+| **价值换算与到期提醒** | 高级模式支持积分换算、月度回本率与 `expires_at` 到期提醒。日常操作说明在页脚的「使用指南」里。 |
 | **健康度与自愈统计** | 每平台成功率（无记录显示 `—`，不再伪造 100%）、自愈候选/应用次数与**应用率**（applied / candidates，不代表修复成功率） |
 | **领完自动退出** | 桌面模式全部成功且无待确认项时倒计时自动退出；失败或有待授权项时保持运行 |
 | **脱敏诊断包** | `signpilot doctor --bundle` 生成 zip：系统信息、能力、账本校验、最近记录与审计，不含任何密钥明文 |
@@ -298,7 +305,7 @@ SignPilot.exe desktop --no-window --autorun
 | `signpilot vault set <key>` | 把密钥存入保险箱（也支持管道输入） |
 | `signpilot vault status` | 只显示是否已配置，绝不显示明文 |
 | `signpilot run --dry-run` | 只生成计划与授权范围，不产生副作用 |
-| `signpilot run --approval-code <6位码>` | 带人类输入的 6 位确认码执行领取 |
+| `signpilot run --ids my_site` | 在当前交互终端按提示输入确认码。授权请求只在发起它的进程内有效 |
 | `signpilot run --yes` | 严格映射 `channel=cli-auto`：只复用已有低风险授权，不等同于人工确认 |
 | `signpilot run --cloud` | 云端模式：仅允许 `risk: low` 且已有有效 consent 的能力 |
 | `signpilot status` | 只读查询今日状态（不写账本） |
@@ -334,14 +341,14 @@ python scripts/build_exe.py        # 产物：dist/SignPilot.exe（约 8 MB）
 
 | 工具 | 输入 | 说明 |
 |---|---|---|
-| `list_services` | — | 服务列表、信任/风险、缺少密钥、授权状态、最近回执 |
-| `check_status` | `service_ids?` | 只读查询状态，不领取、不写账本 |
+| `list_services` | — | 返回平台、授权状态与 `daily`，包括是否完成、可否查询、剩余额度、下次刷新及能否批量处理 |
+| `check_status` | `service_ids?` | 只读查询，配方提供余额时见 `results[].extra.quota`。传入空数组会选择零个平台 |
 | `claim` | `service_ids?`, `dry_run?`, `approval_code?` | 首次/中高风险返回 `needs_confirmation`、`approval_id`、`expires_in`、`prompt_shown` 与 `next_step`；独立 MCP 进程自动弹出原生确认码窗口，须由人类把 6 位确认码告诉你并带 `approval_code` 重试（不接受 `confirm` 布尔值）；无 GUI 时 `prompt_shown=false` 且 `next_step` 如实提示无法弹窗 |
 | `vault_status` | — | 只返回 `{key: bool}`，绝不返回值 |
 | `explain_failure` | `run_id` | 错误分类、原因、下一步建议、是否可自愈 |
 | `report` | `days?` | 真实到账、估算、成功率、连续天数、账本校验状态 |
 
-安全约束：`claim` 在未获得人类输入的 6 位确认码前不会发出任何请求（确认码 60 秒过期、错 5 次作废、一次性、绑定能力与权限指纹；明文码只经桌面弹窗展示，不落盘/不进日志/不进审计）；`prompt_shown` 仅在原生弹窗实际展示后为 true，无 GUI / 无头环境不会谎称已弹窗，需在本机终端交互运行 `signpilot run` 或桌面控制台完成确认；MCP 工具永远不返回明文密钥；所有动作写入账本与审计。
+已授权的低风险平台可以在首轮执行。其他待确认的平台需在同一 MCP 进程内带 `approval_code` 重试，只会处理请求中尚待授权的部分。确认码 60 秒过期，输错 5 次作废，绑定能力与权限指纹。`prompt_shown=false` 时请改用支持原生弹窗的本机环境。MCP 不返回确认码或明文密钥。
 
 ---
 
@@ -465,7 +472,7 @@ signpilot heal demo_station --apply    # 人工确认后应用
 - 人工确认码仅以 SHA-256 保存在进程内存，明文只经桌面原生弹窗展示；确认后/重启即失效；不写入 HTML、日志、审计、URL、通知、SQLite 任何列或 `session.json`。API / MCP 的 `confirm` 布尔值、CLI `--yes` 不再具有授权效果；`cloud` 通道只允许 `risk: low` 且已有有效 consent 的能力。
 - **同用户权限的恶意进程**仍可通过截屏 / OCR 读取桌面弹窗中的 6 位确认码，或直接篡改同用户下的本地文件；确认码机制防的是远程/无 GUI 的 AI 与程序化签发，不是同用户本机进程隔离。
 - 独立 MCP / CLI 的确认码弹窗依赖本机图形环境（Windows `MessageBoxW`）；无 GUI 时 `prompt_shown=false`，需改在本机交互终端运行 `signpilot run` 或桌面应用完成确认。待确认请求只保存在进程内存（TTL 60 秒），重启 MCP 服务进程或超时后需重新发起；同一长驻 MCP 进程内带 `approval_code` 重试可完成授权。
-- 演示环境与正式环境完全隔离：`signpilot demo` 写入 `<home>/demo`，控制台「试用演示」写入 `<home>/demo-sandbox`（每次重建），真实账本、平台列表、自愈统计与审计均不受影响；界面明确标注“模拟数据，不计入真实账本”。
+- 每次演示单独保存，在目标目录已存在时另建带后缀的目录。正式账本、平台列表和自愈统计均不参与演示。
 - Windows 可执行文件**未签名**（Release 工作流支持可选的 Azure Trusted Signing，未配置时自动跳过）；**无自动更新机制**，请手动从 Releases 下载并核对 `SHA256SUMS.txt`。
 - 云端账本默认未验签降级（`verified=False`、`amount_real=0`），只有配置 `cloud.ledger_key` 且 HMAC 验签通过才计入真实到账。
 - 内置适配器风险等级硬编码：WorkBuddy `high`（已禁用），Trae CN / Qoder CN `medium`（每次领取都需本次确认码，即使已有 consent）。
@@ -523,7 +530,7 @@ signpilot-v2/
 │   ├── runtime.py            # 依赖装配
 │   ├── settings.py
 │   └── yamlutil.py           # 零依赖 YAML 子集解析/序列化
-├── tests/                    # 155 个离线测试
+├── tests/                    # 197 个离线测试
 ├── examples/capabilities/    # 能力示例
 ├── my_recipes/               # 云端共享配方目录（上传到 GitHub 后由 Actions 执行）
 ├── cloud-ledger/             # 云端账本快照（Actions 自动提交，桌面端可导入合并）
@@ -541,7 +548,7 @@ signpilot-v2/
 ### 测试与质量
 
 ```bash
-python -m unittest discover -s tests -v     # 155 个测试，全离线
+python -m unittest discover -s tests -v     # 197 个测试，全离线
 python scripts/check_examples.py            # 校验示例能力与安全 lint
 ```
 
@@ -568,8 +575,9 @@ python scripts/check_examples.py            # 校验示例能力与安全 lint
 - [x] 可信执行引擎（Manifest 权限、Vault、6 位确认码、严格断言、二次核验、哈希链账本）
 - [x] 内置 AI 工具每日奖励：Trae CN / Qoder CN（中风险，每次确认）；WorkBuddy 已禁用
 - [x] 桌面壳、定时、开机自启、通知、云端托管、MCP Server
-- [x] 演示数据隔离、脱敏诊断包、155 项离线测试
-- [ ] **统一额度看板**：各 AI 工具今日状态、剩余免费额度/积分、刷新时间
+- [x] 演示数据隔离、脱敏诊断包、197 项离线测试
+- [x] **统一额度看板**支持今日进度、状态筛选、回执、刷新时间和 HTTP 配方明确映射的余额。
+- [ ] 用真实账户验证内置适配器，在平台提供可靠余额接口后接入。
 - [ ] **刷新提醒与失败重试**：免费额度刷新提醒、领取失败分类与重试
 - [ ] **订阅与成本**：订阅到期提醒、月度成本统计、额度消耗趋势与性价比分析
 - [ ] **工具推荐**：根据剩余额度/可用性推荐可用工具（本地规则优先）

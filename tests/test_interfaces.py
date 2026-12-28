@@ -271,6 +271,27 @@ class TestHttpApi(RuntimeCase):
         self.assertEqual(code, 200)
         self.assertIn("--brand", css)
 
+    def test_browser_icon_includes_small_and_large_windows_sizes(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.srv.port, timeout=10)
+        self.addCleanup(conn.close)
+        conn.request("GET", "/favicon.ico", headers=self.auth)
+        response = conn.getresponse()
+        self.assertEqual(response.status, 200)
+        self.assertIn(response.getheader("Content-Type"), ("image/x-icon", "image/vnd.microsoft.icon"))
+        data = response.read()
+        self.assertEqual(data[:4], b"\x00\x00\x01\x00")
+        count = int.from_bytes(data[4:6], "little")
+        sizes = set()
+        for index in range(count):
+            entry = data[6 + index * 16:22 + index * 16]
+            self.assertEqual(entry[0], entry[1])
+            sizes.add(entry[0] or 256)
+            size = int.from_bytes(entry[8:12], "little")
+            offset = int.from_bytes(entry[12:16], "little")
+            self.assertGreater(size, 0)
+            self.assertLessEqual(offset + size, len(data))
+        self.assertTrue({16, 32, 48, 256}.issubset(sizes))
+
     def test_02b_bootstrap_token_sets_httponly_cookie(self):
         # 错误 token 拒绝
         code, _h, _b = self._raw_get("/?token=wrong")

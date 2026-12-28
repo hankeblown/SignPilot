@@ -1,6 +1,6 @@
 """领域模型与状态常量。"""
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 CLAIMED = "CLAIMED"          # 新领取成功（真实到账或已声明断言）
 ALREADY = "ALREADY"          # 今日已领取（幂等命中）

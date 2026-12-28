@@ -27,13 +27,17 @@ def parse_times(cfg: dict) -> list:
     return sorted(out)
 
 
+def _minutes(hhmm: str) -> int:
+    return int(hhmm[:2]) * 60 + int(hhmm[3:])
+
+
 class DailyScheduler(threading.Thread):
     def __init__(self, get_config, run_callback, state_file: str = None):
         super().__init__(daemon=True)
         self.get_config = get_config
         self.run_callback = run_callback  # run_callback(reason_str)
         self.state_file = state_file
-        self._stop = threading.Event()
+        self._stop_event = threading.Event()
         self._lock = threading.Lock()
         self._fired = self._load_fired()
 
@@ -77,7 +81,7 @@ class DailyScheduler(threading.Thread):
         self._save_fired()
 
     def stop(self):
-        self._stop.set()
+        self._stop_event.set()
 
     def check_once(self, now: datetime.datetime = None, boot: bool = False) -> list:
         """执行一次到期判断；返回本次触发的槽位列表（便于测试验证）。"""
@@ -98,26 +102,24 @@ class DailyScheduler(threading.Thread):
             return []
 
         # 区分刚到点（5 分钟内）与错过很久的槽位
-        to_min = lambda s: int(s[:2]) * 60 + int(s[3:])
         cur_min = now.hour * 60 + now.minute
-        immediate = [t for t in due if cur_min - to_min(t) <= 5]
-        overdue = [t for t in due if cur_min - to_min(t) > 5]
+        immediate = [t for t in due if cur_min - _minutes(t) <= 5]
+        overdue = [t for t in due if cur_min - _minutes(t) > 5]
 
-        trigger_slots = []
         if immediate:
-            trigger_slots = immediate
+            # 到点后，之前错过的时段不再补跑；避免下一轮检查紧接着重复发起。
+            self._mark_fired(today, due)
+            for slot in immediate:
+                self._fire(today, slot, "定时触发")
+            return immediate
         elif overdue and cfg.get("schedule_catchup", True):
             # 错过补跑：只补最近一个槽位，并把今天更早的过期槽位标记为已处理，防止开软件一次连跑好几轮
             latest = overdue[-1]
-            trigger_slots = overdue
             self._mark_fired(today, overdue)
             self._fire(today, latest, "定时补跑")
             return [latest]
 
-        self._mark_fired(today, trigger_slots)
-        for t in trigger_slots:
-            self._fire(today, t, "定时触发")
-        return trigger_slots
+        return []
 
     def _fire(self, day: str, slot: str, kind: str):
         try:
@@ -127,14 +129,13 @@ class DailyScheduler(threading.Thread):
 
     def run(self):
         # 启动后先等 20 秒让服务与网络就绪，再检查补跑
-        self._stop.wait(20)
-        if self._stop.is_set():
+        if self._stop_event.wait(20):
             return
         try:
             self.check_once(boot=True)
         except Exception:
             pass
-        while not self._stop.wait(15):
+        while not self._stop_event.wait(15):
             try:
                 self.check_once()
             except Exception:
@@ -147,9 +148,8 @@ def next_run_info(cfg: dict, now: datetime.datetime = None) -> dict:
         return {"enabled": False, "text": "定时未开启"}
     now = now or datetime.datetime.now()
     today = now.date()
-    to_min = lambda s: int(s[:2]) * 60 + int(s[3:])
     cur_min = now.hour * 60 + now.minute + now.second / 60.0
-    future_today = [t for t in times if to_min(t) > cur_min]
+    future_today = [t for t in times if _minutes(t) > cur_min]
     if future_today:
         t = future_today[0]
         target = now.replace(hour=int(t[:2]), minute=int(t[3:]), second=0, microsecond=0)

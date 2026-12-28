@@ -203,12 +203,12 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
     def run_claim(reason: str = "手动触发", human: bool = False):
         runtime.runner.log(f"开始领取：{reason}")
         # 无论手动还是定时，都不存在程序化签发：未获授权时由 ApprovalService 弹出原生确认码弹窗
-        res = runtime.runner.run(action="claim", channel="desktop")
+        res = runtime.runner.run(ids=runtime.daily_targets(), action="claim", channel="desktop")
         if isinstance(res, dict) and res.get("needs_confirmation"):
             names = "、".join(s["name"] for s in res["needs_confirmation"])
             if state["tray"]:
                 try:
-                    state["tray"].notify_balloon("SignPilot 请求授权", f"{names} 需要人工确认，确认码请查看桌面弹窗。")
+                    state["tray"].notify_balloon("SignPilot 请求授权", f"{names} 需要人工确认，请打开控制台继续。")
                 except Exception:
                     pass
         try:

@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <b>Automatically claim daily free credits and rewards from AI tools like Trae CN and Qoder CN — with verifiable receipts, local-only secrets, and human approval.</b><br/>
+  <b>Track daily AI rewards, check reported balances and decide which pending rewards to claim.</b><br/>
   Local-first · Secrets stay on your machine · 6-digit human approval · Bounded self-healing · Hash-chained ledger · Optional MCP
 </p>
 
@@ -18,17 +18,17 @@
 
 > **Positioning**: SignPilot 2.x is an **experimental tool for developers, not a consumer-ready app**. It focuses on one problem: if you use several AI coding tools, their daily free credits/rewards are scattered across clients, easy to miss, and you may not want to hand cookies to a third-party server. It is not a general check-in script marketplace and does not support multi-account abuse.
 >
-> Current version: v2.5.2 · [GitHub Releases](https://github.com/hankeblown/SignPilot/releases)
+> **v2.6.1** · [Windows download and checksums](https://github.com/hankeblown/SignPilot/releases/tag/v2.6.1) · [Changelog](CHANGELOG.md)
 
 ---
 
 ## What problem it solves
 
-SignPilot runs on your own machine and does three things:
+The dashboard answers three questions.
 
-1. **Claim daily rewards**: reads the local login state of AI clients you already use (no manual cookie copying) and claims daily credits/rewards on your schedule.
-2. **Keeps final approval human**: first-time or medium/high-risk claims show a 6-digit one-time code in a native desktop dialog; execution only proceeds after you read and enter/tell the code. AI cannot approve itself.
-3. **Makes "real received" verifiable**: strict assertions plus a second verification request; real vs. estimated amounts are separated; receipts form an HMAC-signed hash chain. Secrets, ledger, and logs stay local.
+1. **What is left to do?** Check daily progress, pending actions, previous receipts and configured refresh times. A refresh queries supported platforms in the current view. Results stay in memory for up to five minutes.
+2. **Which actions will run?** A row button claims one reward. The batch button targets eligible platforms in the current view and disappears when there are none. First-time and medium or high-risk claims require a one-time code from the native desktop dialog.
+3. **What did I receive?** The dashboard keeps verified rewards separate from account balances. A missing balance stays unknown. Advanced mode shows the ledger, including duplicate attempts and failed checks.
 
 **What it does not do**: no cookie selling, account sharing, multi-account farming, or CAPTCHA bypass; it does not promise support for every AI tool — see the table below for built-in platforms and their verification status. Other platforms can be added via cURL import, URL detection, or the login capture window.
 
@@ -36,9 +36,11 @@ SignPilot runs on your own machine and does three things:
 
 ## Real usage
 
-<p align="center"><img src="docs/assets/demo.gif" alt="SignPilot 60-second demo: scan local AI tools → one-click claim → advanced ledger" width="88%" /></p>
+<p align="center"><img src="docs/assets/dashboard.png" alt="SignPilot v2.6.1 compact Windows dashboard with two platforms awaiting a status check" width="96%" /></p>
 
-> The GIF and the console's "Try demo" use a local mock platform. Demo data is written to an isolated directory and **never counts toward the real ledger**.
+[Dark theme](docs/assets/dashboard-dark.png) · [Narrow layout](docs/assets/dashboard-mobile.png) · [Advanced view](docs/assets/dashboard-advanced.png) · [Simulated rewards](docs/assets/daily-board.png)
+
+> This screenshot shows a clean local profile with no connected accounts. Run `SignPilot.exe demo --open` to see two simulated rewards worth 25 points in total. Only one platform reports a balance. Demo data stays in a separate ledger.
 
 ---
 
@@ -47,12 +49,12 @@ SignPilot runs on your own machine and does three things:
 | Platform | What it does | Risk / approval | Verification status (as of 2026-12-28) |
 |---|---|---|---|
 | **Trae CN** | Reads local login state, claims daily check-in credits, supports status query and verification | Medium: 6-digit code on every claim | Code and offline tests pass; not yet re-verified with a real account |
-| **Qoder CN** | Reads local login state, claims daily Credits (refreshes at 10:00; trial/paid/member accounts only) | Medium: 6-digit code on every claim | Code and offline tests pass; not yet re-verified with a real account |
+| **Qoder CN** | Activity status and daily claim. The adapter uses 10:00 (UTC+8) as a reference | Medium risk, code required on every claim | Offline tests cover campaign matching and reported amounts |
 | **WorkBuddy** | Former daily check-in adapter | High: disabled (old implementation executed external scripts) | Disabled; use a web recipe or login capture window |
 | **Any HTTP platform** | cURL import, URL auto-detection, login capture window; cloud hosting supported | Runs under permissions you declare | User-added; depends on the target site's current API |
-| **Demo platform** | Local mock platform for the 60-second demo and tests | Local mock only; isolated directory | Covered by 155 offline tests |
+| **Demo platforms** | Simulated rewards and balances, API changes and retries | Local simulation in a separate directory | Covered by offline tests |
 
-> Built-in adapters read local client login state and depend on private client APIs, so platform changes may break them. **As of 2026-12-28, Trae CN / Qoder CN have not been re-verified against real accounts.** Please report real-world results via Issues so this table stays accurate. All 155 offline tests pass in v2.5.2.
+> The built-in adapters depend on local client sessions and may break when a platform changes its API. **As of 2026-12-28, Trae CN and Qoder CN have not been re-verified with real accounts.** These adapters report activity status. Their account balances are unavailable. The v2.6.1 source includes 197 offline tests.
 
 ---
 
@@ -71,7 +73,7 @@ SignPilot runs on your own machine and does three things:
 
 1. Double-click `SignPilot.exe`: opens the local console (standalone Edge window, tray-resident; closing the window keeps it running).
 2. Click **Try demo (mock data)**: walks through failure → bounded self-healing → claim → second verification → idempotency → hash-chain check in an isolated directory (does not touch the real ledger).
-3. Make sure Trae CN / Qoder CN is logged in locally, click **Scan this machine** → select the platform → **Claim all**. Enter the 6-digit code from the native dialog when prompted (medium-risk platforms require a fresh code on every claim).
+3. Sign in to the local Trae CN or Qoder CN client. In the main console, click **Refresh status** (刷新状态), check the enabled platforms, then click **Claim pending** (领取待办). Verify the scope before entering the six-digit code. Scheduling follows the computer’s clock and still requires confirmation for these two adapters.
 
 **Option B: run from source (Python 3.9+, zero runtime dependencies)**
 
@@ -81,7 +83,7 @@ cd SignPilot
 python -m signpilot demo --open
 ```
 
-`demo` starts a local mock platform and demonstrates failure → self-heal → claim → verification → idempotency → value report → console. Demo data lives in `<home>/demo` and never counts toward the real ledger.
+The CLI demo uses `<home>/demo`. The web demo uses `<home>/demo-sandbox`. Each run keeps its own ledger. If the directory already exists, SignPilot creates another one with a unique suffix. Use `signpilot --home "<demo directory>" report` to review a specific run.
 
 ---
 

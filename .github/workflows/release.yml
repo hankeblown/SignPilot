@@ -43,6 +43,24 @@ jobs:
           PYTHONIOENCODING: utf-8
         run: python scripts/build_exe.py
 
+      - name: Check the executable and release version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = python -c "from signpilot import __version__; print(__version__)"
+          $exe = Get-Item -LiteralPath "dist/SignPilot.exe"
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "The release tag must match the application version."
+          }
+          if ($exe.VersionInfo.ProductVersion -ne $version -or (& $exe.FullName --version) -ne "SignPilot $version") {
+            throw "Unexpected Windows file metadata or CLI version."
+          }
+          $homeDir = Join-Path $env:RUNNER_TEMP "signpilot-release-smoke"
+          & $exe.FullName --home $homeDir demo --no-serve
+          if ($LASTEXITCODE -ne 0) { throw "Packaged demo failed." }
+          $report = & $exe.FullName --home (Join-Path $homeDir 'demo') report --json | ConvertFrom-Json
+          if (-not $report.chain.ok -or $report.total_real -ne 25) { throw "Unexpected demo receipts." }
+
       - name: Sign SignPilot.exe (Azure Trusted Signing, optional)
         if: ${{ env.AZURE_TENANT_ID != '' && env.AZURE_CLIENT_ID != '' && env.AZURE_CLIENT_SECRET != '' && env.AZURE_SIGNING_ENDPOINT != '' && env.AZURE_SIGNING_ACCOUNT != '' && env.AZURE_SIGNING_PROFILE != '' }}
         uses: azure/trusted-signing-action@v0.5.0
@@ -81,10 +99,12 @@ jobs:
           body: |
             ## SignPilot ${{ github.ref_name }}
 
-            下载 `SignPilot.exe`（Windows 单文件，约 8 MB）。校验和见 `SHA256SUMS.txt`，请用 `Get-FileHash .\SignPilot.exe -Algorithm SHA256` 或 `certutil -hashfile .\SignPilot.exe SHA256` 核对。未配置 Azure Trusted Signing 时 exe 未签名；本版本不包含自动更新，请手动从 Releases 下载。
+            下载 `SignPilot.exe`，双击打开本地控制台。升级前请先从系统托盘退出旧版本。用 `Get-FileHash .\SignPilot.exe -Algorithm SHA256` 对照附件 `SHA256SUMS.txt`。未配置 Azure Trusted Signing 时文件未签名。
 
-            - 文档：[README.md](README.md) · [快速开始](docs/QUICKSTART.md) · [界面方案](docs/UI_DESIGN.md)
-            - 首次使用：双击 → 「扫描本机」→ 「试用演示」或「添加平台」→ 「一键领取」
+            - 简洁首页集中展示进度、余额和平台操作。展开单个平台可查看上次领取与启用开关。
+            - 「刷新状态」与「领取待办」只处理当前列表。中高风险平台每次都要人工确认。
+            - 首次使用可在页脚点击「试用演示」。演示账本使用独立目录。
+            - [快速开始](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/QUICKSTART.md) · [配方说明](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/CAPABILITY_SPEC.md)
 
   publish-pypi:
     runs-on: ubuntu-latest

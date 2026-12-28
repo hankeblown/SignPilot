@@ -1,12 +1,11 @@
 """本机 AI Agent / 编程助手扫描器：识别已安装客户端与常见扩展，判断积分支持等级。"""
 import os
-import subprocess
 
 # 已知 Agent 指纹库：support 取值 native（本机已内置直接领）/ url（官网可能有积分页可自动检测）/ none（订阅额度制，无每日签到）
 KNOWN_AGENTS = [
-    {"key": "workbuddy", "name": "WorkBuddy", "recipe_id": "workbuddy", "support": "native",
+    {"key": "workbuddy", "name": "WorkBuddy", "recipe_id": "workbuddy", "support": "disabled",
      "dir_names": ["WorkBuddy", "workbuddy"], "reg_keywords": ["workbuddy"], "proc_names": ["workbuddy-app.exe", "workbuddy.exe"],
-     "color": "#4f7cff", "points_url": "", "note": "内置支持 Buddy 加油站签到，本机免配置"},
+     "color": "#4f7cff", "points_url": "", "note": "内置适配器已禁用，请使用网页配方"},
     {"key": "trae_cn", "name": "Trae CN（国内版）", "recipe_id": "trae_cn", "support": "native",
      "dir_names": ["Trae CN", "TRAE SOLO CN"], "reg_keywords": ["trae cn"], "proc_names": ["trae cn.exe"],
      "color": "#00b96b", "points_url": "", "note": "内置支持每日签到积分，本机免配置"},

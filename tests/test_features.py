@@ -15,7 +15,7 @@ from helpers import RuntimeCase, http_get, http_post  # noqa: E402
 
 from signpilot import yamlutil  # noqa: E402
 from signpilot.app.export_service import export_bundle, prepare_cloud_bundle  # noqa: E402
-from signpilot.builtin.adapters import BuiltinCapability, TaskResult, builtin_capabilities  # noqa: E402
+from signpilot.builtin.adapters import BuiltinCapability, TaskResult  # noqa: E402
 from signpilot.core.manifest import validate_manifest  # noqa: E402
 from signpilot.infra.demo_platform import DemoPlatform  # noqa: E402
 from signpilot.infra.notify import Notifier, infer_type  # noqa: E402
@@ -131,9 +131,9 @@ class TestBuiltinAdapters(RuntimeCase):
             self.assertIn(cid, caps)
             self.assertEqual(caps[cid].runtime, "python")
             self.assertEqual(caps[cid].trust, "builtin")
-            self.assertEqual(caps[cid].enabled, os.name == "nt")
+            self.assertEqual(caps[cid].enabled, os.name == "nt" and cid != "workbuddy")
         cap = caps["trae_cn"]
-        self.assertTrue(self.rt.policy.check_capability(cap, "local")[0])
+        self.assertEqual(self.rt.policy.check_capability(cap, "local")[0], os.name == "nt")
         self.assertFalse(self.rt.policy.check_capability(cap, "cloud")[0])
         # 内置适配器风险等级硬编码：WorkBuddy high（已禁用）、Trae/Qoder medium
         self.assertEqual(caps["workbuddy"].risk, "high")

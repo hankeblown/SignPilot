@@ -1,8 +1,6 @@
 """运行服务：计划、授权确认、并发执行、断言分类、二次核验、账本记录与通知。"""
-import datetime
 import os
 import re
-import secrets
 import shlex
 import subprocess
 import threading
@@ -14,8 +12,9 @@ from ..core.assertion import check_rule, dig, match_any_text
 from ..core.errors import HttpError, PolicyError
 from ..core import timeutil
 from .approval_service import ApprovalService
+from .daily_board import DailyBoard, quota_from_response
 from ..core.models import (
-    ALREADY, CLAIMED, DONE, FAILED, READY, SKIPPED, UNAVAILABLE, UNVERIFIED,
+    ALREADY, CLAIMED, DONE, FAILED, READY, SKIPPED, UNVERIFIED,
     E_ASSERT, E_AUTH, E_NETWORK, E_NO_ASSERT, E_POLICY, E_RATE, E_REDIRECT,
     E_SCHEMA, E_SERVER, E_UNSUPPORTED, E_VERIFY, Result,
 )
@@ -66,9 +65,10 @@ class RunService:
         self.http = http
         self.notifier = notifier
         self.approvals = approvals or ApprovalService()
+        self.board = DailyBoard(settings)
         self.active = False
         self._lock = threading.Lock()
-        self._query_lock = threading.Lock()
+        self._scanning = set()
         self._cancel = threading.Event()
         self._log_lock = threading.Lock()
         self.logs = deque(maxlen=300)
@@ -78,12 +78,19 @@ class RunService:
         cap = self.registry.get(rid)
         if cap is None:
             return Result(FAILED, "未找到该能力")
-        with self._query_lock:
-            if self.active:
-                return Result(SKIPPED, "正在执行领取任务，请稍后再查询状态")
-            if getattr(cap, "runtime", "") == "python":
-                return self._execute_builtin(cap, "status")
-            return self._execute_status(cap)
+        # Scans of different platforms may overlap. A batch must not start
+        # halfway through a scan and then be overwritten by its older status.
+        with self._lock:
+            if self.active or rid in self._scanning:
+                return Result(SKIPPED, "已有任务正在运行，请稍后再查询状态")
+            self._scanning.add(rid)
+        try:
+            result = self._execute(cap, "status", "local")
+            self.board.observe(cap, result)
+            return result
+        finally:
+            with self._lock:
+                self._scanning.discard(rid)
 
     # ---------- 日志 ----------
     def log(self, text: str, level: str = "info"):
@@ -166,6 +173,8 @@ class RunService:
         if not ok:
             return Result(FAILED, f"策略拒绝：{reason}", error_code=E_POLICY)
         if cap.runtime == "command":
+            if action == "status":
+                return Result(SKIPPED, "本地命令不支持只读状态查询")
             return self._execute_command(cap)
         if cap.runtime == "python":
             if cap.trust == "builtin" and hasattr(cap, "run"):
@@ -215,7 +224,12 @@ class RunService:
                     if v is not None:
                         if v.verified and v.status in (CLAIMED, ALREADY):
                             res.verified = True
-                            if res.amount_real == 0 and res.amount_estimated > 0:
+                            if res.extra.get("campaign_id"):
+                                res.message = v.message
+                                res.amount_real = v.amount_real
+                                if v.amount_real:
+                                    res.amount_estimated = 0
+                            elif res.amount_real == 0 and res.amount_estimated > 0:
                                 res.amount_real = res.amount_estimated
                                 res.amount_estimated = 0
                         elif v.status == FAILED:
@@ -359,16 +373,19 @@ class RunService:
         detail = redact((resp.text or "")[:300], self.vault)
         if resp.status in (401, 403):
             return done(Result(FAILED, self._message(cap, resp) or "登录态无效或已过期", error_code=E_AUTH, detail=detail))
-        if sr.get("claimed") and check_rule(sr["claimed"], resp.status, resp.data):
-            return done(Result(ALREADY, self._message(cap, resp) or "今日已领取", verified=True, detail=detail))
-        if sr.get("ready") and check_rule(sr["ready"], resp.status, resp.data):
-            return done(Result(READY, self._message(cap, resp) or "今日待领取", detail=detail))
         if resp.status == 429:
             return done(Result(FAILED, "触发限流", error_code=E_RATE, detail=detail))
         if resp.status >= 500:
             return done(Result(FAILED, f"服务端异常（HTTP {resp.status}）", error_code=E_SERVER, detail=detail))
         if 200 <= resp.status < 300:
-            return done(Result(READY, self._message(cap, resp) or "状态正常", detail=detail))
+            extra = {"quota": quota_from_response(sr, resp.data)}
+            if sr.get("claimed") and check_rule(sr["claimed"], resp.status, resp.data):
+                return done(Result(ALREADY, self._message(cap, resp) or "今日已领取",
+                                   verified=True, detail=detail, extra=extra))
+            if sr.get("ready") and check_rule(sr["ready"], resp.status, resp.data):
+                return done(Result(READY, self._message(cap, resp) or "今日待领取", detail=detail, extra=extra))
+            return done(Result(UNVERIFIED, "无法判断今天是否可领，请检查状态规则",
+                               error_code=E_ASSERT, detail=detail, extra=extra))
         return done(Result(FAILED, self._message(cap, resp) or f"状态查询失败（HTTP {resp.status}）",
                            error_code=E_ASSERT, detail=detail))
 
@@ -384,7 +401,8 @@ class RunService:
 
     def run(self, ids=None, action: str = "claim", dry_run: bool = False,
             confirm: bool = False, runner: str = "local",
-            channel: str = "cli", approval_token: str = "", approval_code: str = "") -> dict:
+            channel: str = "cli", approval_token: str = "", approval_code: str = "",
+            approval_id: str = "") -> dict:
         """执行批次。
 
         人工审批规则（v2.5）：
@@ -396,24 +414,22 @@ class RunService:
         channel = str(channel or "cli")
         if channel == "cli" and confirm:
             channel = "cli-auto"
-        approval = None
-        if approval_token:
-            try:
-                approval = self.approvals.consume_token(approval_token, ids)
-            except PolicyError as exc:
-                return {"ok": False, "message": str(exc)}
-        elif approval_code:
-            try:
-                token = self.approvals.confirm_code(approval_code)
-                approval = self.approvals.consume_token(token, ids)
-            except PolicyError as exc:
-                return {"ok": False, "message": str(exc)}
         with self._lock:
-            if self.active:
+            if self.active or self._scanning:
                 return {"ok": False, "message": "已有任务正在运行，请稍候"}
             self.active = True
         try:
             self._cancel.clear()
+            approval = None
+            if approval_token or approval_code:
+                try:
+                    token = approval_token
+                    if not token:
+                        token = (self.approvals.confirm(approval_id, approval_code) if approval_id
+                                 else self.approvals.confirm_code(approval_code))
+                    approval = self.approvals.consume_token(token, ids)
+                except PolicyError as exc:
+                    return {"ok": False, "message": str(exc)}
             caps = self.registry.list()
             if ids is not None:
                 wanted = set(ids)
@@ -421,12 +437,15 @@ class RunService:
             else:
                 selected = [c for c in caps if c.enabled]
 
+            # The first call may have completed previously authorized actions. A
+            # retry must only execute the outstanding portion of that batch.
+            if approval is not None:
+                selected = [c for c in selected if c.id in approval["ids"]]
             pre_results = []
             needs_confirmation = []
             runnable = []
             approved_ids = set()
             pending_caps = []
-            eligible_caps = []
             for cap in selected:
                 ok, reason = self.policy.check_capability(cap, runner)
                 if not ok:
@@ -439,7 +458,6 @@ class RunService:
                     if missing:
                         pre_results.append((cap, Result(SKIPPED, "缺少密钥：" + ", ".join(missing) + "（请先填入保险箱）")))
                         continue
-                eligible_caps.append(cap)
                 phash = self.policy.permission_hash(cap)
                 granted = self.ledger.has_consent(cap.id, phash)
                 approved_this = bool(
@@ -474,10 +492,8 @@ class RunService:
 
             approval_meta = {}
             if needs_confirmation and action == "claim" and not dry_run and channel != "cloud":
-                # pending 的 ids 是本次实际参与运行的能力列表（显式列表，不是通配全部）
-                req_caps = eligible_caps or pending_caps
-                need_ids = [c.id for c in req_caps]
-                hash_map = {c.id: self.policy.permission_hash(c) for c in req_caps}
+                need_ids = [c.id for c in pending_caps]
+                hash_map = {c.id: self.policy.permission_hash(c) for c in pending_caps}
                 try:
                     req = self.approvals.request(ids=need_ids, hashes=hash_map,
                                                  summary=needs_confirmation, ttl=60.0, channel=channel)
@@ -514,7 +530,10 @@ class RunService:
 
             final_results = []
             for cap, res in pre_results + executed:
+                if action == "status":
+                    self.board.observe(cap, res)
                 if action == "claim":
+                    self.board.forget(cap.id)
                     try:
                         self.ledger.record(cap, res, action=action, runner=runner)
                     except Exception as exc:

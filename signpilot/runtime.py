@@ -8,6 +8,7 @@ from .app.compile_service import CompileService
 from .app.ledger_service import LedgerService
 from .app.run_service import RunService
 from .core.policy import PolicyEngine
+from .core import timeutil
 from .infra.http_client import HttpClient
 from .infra.notify import Notifier
 from .infra.storage import Storage
@@ -20,8 +21,9 @@ def default_home() -> str:
 
 
 class Runtime:
-    def __init__(self, home: str = None, extra_dirs=None, resolver=None, approver=None):
+    def __init__(self, home: str = None, extra_dirs=None, resolver=None, approver=None, *, demo=False):
         self.home = str(Path(home or default_home()).expanduser())
+        self.demo = demo
         self.capabilities_dir = os.path.join(self.home, "capabilities")
         os.makedirs(self.capabilities_dir, exist_ok=True)
 
@@ -43,7 +45,7 @@ class Runtime:
         self.storage = Storage(os.path.join(self.home, "history.db"))
         self.http = HttpClient(resolver=resolver)
         self.ledger = LedgerService(self.storage, self.vault, self.settings)
-        self.registry = CapabilityService(dirs)
+        self.registry = CapabilityService([self.capabilities_dir] if demo else dirs, include_builtins=not demo)
         self.registry.settings = self.settings
         self.ledger.registry = self.registry
         self.policy = PolicyEngine(self.settings, resolver=resolver)
@@ -68,17 +70,25 @@ class Runtime:
             self.registry, self.vault, self.policy, self.settings, self.http, self.ledger
         )
 
+    def daily_targets(self) -> list:
+        return [s["id"] for s in self.state_services() if s["daily"]["can_batch"]]
+
     def state_services(self) -> list:
         caps = self.registry.list()
-        last = self.ledger.last_by_service()
+        cfg = self.settings.load()
+        clocks = {c.id: timeutil.now_in(timeutil.resolve_offset(c, cfg)) for c in caps}
+        last, proofs = self.ledger.daily_receipts({k: t.date().isoformat() for k, t in clocks.items()})
+        consents = {row["capability_id"]: row["scopes"] for row in self.ledger.list_consents()}
         out = []
         for cap in caps:
             d = cap.to_public_dict()
             d["missing_secrets"] = [k for k in cap.secrets if not self.vault.has(k)]
             d["permission_hash"] = self.policy.permission_hash(cap)
-            d["consent"] = self.ledger.has_consent(cap.id, d["permission_hash"])
+            d["consent"] = consents.get(cap.id, {}).get("permission_hash") == d["permission_hash"]
             d["disabled_reason"] = str(getattr(cap, "disabled_reason", "") or "")
             rec = last.get(cap.id)
+            d["daily"] = self.runner.board.describe(cap, rec, proofs.get(cap.id),
+                                                    d["missing_secrets"], clocks[cap.id])
             if rec:
                 d["last_status"] = rec["status"]
                 d["last_message"] = rec["message"]
@@ -103,7 +113,7 @@ class Runtime:
             if expires:
                 try:
                     from datetime import date
-                    days_left = (date.fromisoformat(expires[:10]) - date.today()).days
+                    days_left = (date.fromisoformat(expires[:10]) - clocks[cap.id].date()).days
                 except Exception:
                     days_left = None
             d["days_left"] = days_left
