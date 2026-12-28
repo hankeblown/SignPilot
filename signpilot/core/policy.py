@@ -3,6 +3,7 @@ import hashlib
 import ipaddress
 import json
 import re
+import socket
 from typing import Tuple
 from urllib.parse import urlparse
 
@@ -85,9 +86,46 @@ def _is_local_like(host: str) -> bool:
     return h.startswith("127.")
 
 
+def resolve_host_ips(host: str, port: int = 443, timeout: float = 3.0, resolver=None) -> list:
+    """解析主机名对应的全部 IP；IP 字面量直接返回，解析失败抛 socket.gaierror（由调用方 fail-closed）。"""
+    h = (host or "").strip().strip("[]").rstrip(".").lower()
+    if not h:
+        raise socket.gaierror("empty host")
+    ip = _parse_ip_literal(h)
+    if ip is not None:
+        return [str(ip)]
+    fn = resolver or socket.getaddrinfo
+    infos = fn(h, port, 0, socket.SOCK_STREAM)
+    out = []
+    for info in infos or []:
+        if isinstance(info, str):
+            addr = info
+        else:
+            try:
+                addr = info[4][0]
+            except Exception:
+                continue
+        if addr and str(addr) not in out:
+            out.append(str(addr))
+    if not out:
+        raise socket.gaierror("no address")
+    return out
+
+
+def check_resolved_ips(ips: list, host: str, allow_local: bool = False) -> Tuple[bool, str]:
+    """对 DNS 解析结果逐 IP 校验；任一命中本地/内网且未允许即拒绝（SSRF / DNS rebinding 防护）。"""
+    if not ips:
+        return False, f"DNS 解析失败，已拒绝请求（{host}）"
+    for ip in ips:
+        if _is_local_like(str(ip)) and not allow_local:
+            return False, f"目标主机 {host} 解析到本地/内网地址 {ip}，已拦截（SSRF 防护）"
+    return True, ""
+
+
 class PolicyEngine:
-    def __init__(self, settings):
+    def __init__(self, settings, resolver=None):
         self.settings = settings
+        self.resolver = resolver
 
     # ---------- runtime 约束 ----------
     def check_capability(self, cap: Capability, runner: str = "local") -> Tuple[bool, str]:
@@ -108,7 +146,7 @@ class PolicyEngine:
         return False, f"不支持的 runtime：{cap.runtime}"
 
     # ---------- 网络访问控制 ----------
-    def check_url(self, cap: Capability, url: str, method: str = "GET") -> Tuple[bool, str]:
+    def check_url(self, cap: Capability, url: str, method: str = "GET", resolve: bool = False) -> Tuple[bool, str]:
         method = (method or "GET").upper()
         p = urlparse(url or "")
         scheme = (p.scheme or "").lower()
@@ -130,6 +168,14 @@ class PolicyEngine:
             return False, f"目标主机 {host} 不在能力声明的 hosts 白名单中"
         if method not in cap.methods:
             return False, f"请求方法 {method} 不在能力声明的方法白名单中"
+        if resolve and not local_like:
+            try:
+                ips = resolve_host_ips(host, p.port or (443 if scheme == "https" else 80), resolver=self.resolver)
+            except Exception:
+                return False, "DNS 解析失败，已拒绝请求"
+            ok, reason = check_resolved_ips(ips, host, cap.allow_local)
+            if not ok:
+                return False, reason
         return True, ""
 
     # ---------- 密钥 ACL ----------

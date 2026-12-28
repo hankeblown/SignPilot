@@ -88,33 +88,33 @@ class TestHttpClient(unittest.TestCase):
         self.srv.stop()
 
     def test_gbk_charset(self):
-        r = self.http.request("GET", self.srv.base + "/gbk", timeout=5)
+        r = self.http.request("GET", self.srv.base + "/gbk", timeout=5, allow_local=True)
         self.assertEqual(r.status, 200)
         self.assertIn("签到成功", r.text)
         self.assertIn("今日已领取", r.text)
 
     def test_json_parse(self):
-        r = self.http.request("GET", self.srv.base + "/json", timeout=5)
+        r = self.http.request("GET", self.srv.base + "/json", timeout=5, allow_local=True)
         self.assertEqual(r.status, 200)
         self.assertEqual(r.data["code"], 0)
 
     def test_retry_on_503(self):
-        r = self.http.request("GET", self.srv.base + "/retry", timeout=5, retries=1, backoff=0.01)
+        r = self.http.request("GET", self.srv.base + "/retry", timeout=5, retries=1, backoff=0.01, allow_local=True)
         self.assertEqual(r.status, 200)
         self.assertEqual(self.srv.counters["retry"], 2)
 
     def test_no_redirect_follow(self):
-        r = self.http.request("GET", self.srv.base + "/redirect", timeout=5)
+        r = self.http.request("GET", self.srv.base + "/redirect", timeout=5, allow_local=True)
         self.assertEqual(r.status, 302)
         self.assertEqual(r.header("Location"), "http://example.com/steal")
         self.assertNotIn("/steal", self.srv.counters["calls"])
 
     def test_timeout_raises(self):
         with self.assertRaises(HttpError):
-            self.http.request("GET", self.srv.base + "/slow", timeout=0.25, retries=0)
+            self.http.request("GET", self.srv.base + "/slow", timeout=0.25, retries=0, allow_local=True)
 
     def test_404_returned_not_raised(self):
-        r = self.http.request("GET", self.srv.base + "/missing", timeout=5)
+        r = self.http.request("GET", self.srv.base + "/missing", timeout=5, allow_local=True)
         self.assertEqual(r.status, 404)
         self.assertEqual(r.data["code"], 404)
 

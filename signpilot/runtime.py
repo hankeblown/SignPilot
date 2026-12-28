@@ -19,7 +19,7 @@ def default_home() -> str:
 
 
 class Runtime:
-    def __init__(self, home: str = None, extra_dirs=None):
+    def __init__(self, home: str = None, extra_dirs=None, resolver=None):
         self.home = str(Path(home or default_home()).expanduser())
         self.capabilities_dir = os.path.join(self.home, "capabilities")
         os.makedirs(self.capabilities_dir, exist_ok=True)
@@ -40,11 +40,12 @@ class Runtime:
         self.settings = Settings(os.path.join(self.home, "settings.json"))
         self.vault = Vault(os.path.join(self.home, "vault.bin"))
         self.storage = Storage(os.path.join(self.home, "history.db"))
-        self.http = HttpClient()
+        self.http = HttpClient(resolver=resolver)
         self.ledger = LedgerService(self.storage, self.vault, self.settings)
         self.registry = CapabilityService(dirs)
         self.registry.settings = self.settings
-        self.policy = PolicyEngine(self.settings)
+        self.ledger.registry = self.registry
+        self.policy = PolicyEngine(self.settings, resolver=resolver)
         # 旧版本可能把 webhook_url 明文存在 settings.json；迁移进 Vault 并清空明文
         try:
             legacy_hook = str(self.settings.get("webhook_url", "") or "").strip()

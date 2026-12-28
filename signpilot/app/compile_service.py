@@ -45,7 +45,8 @@ class CompileService:
         if not ok:
             return None
         try:
-            resp = self.http.request("GET", url, headers=headers, timeout=float(self.settings.get("timeout_sec", 15)), retries=0)
+            resp = self.http.request("GET", url, headers=headers, timeout=float(self.settings.get("timeout_sec", 15)),
+                                     retries=0, allow_local=cap.allow_local)
         except HttpError:
             return None
         if resp.status != 200 or not isinstance(resp.data, dict):
@@ -69,7 +70,8 @@ class CompileService:
         if not ok:
             return False, reason
         try:
-            resp = self.http.request(method, url, headers=headers, timeout=float(self.settings.get("timeout_sec", 15)), retries=0)
+            resp = self.http.request(method, url, headers=headers, timeout=float(self.settings.get("timeout_sec", 15)),
+                                     retries=0, allow_local=cap2.allow_local)
         except Exception as exc:
             return False, str(exc)[:120]
         return (200 <= resp.status < 300), f"HTTP {resp.status}"

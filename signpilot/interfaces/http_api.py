@@ -378,6 +378,7 @@ class ApiServer:
                             str(body.get("input") or body.get("curl") or ""),
                             api_key=api_key, base_url=base_url, model=model,
                             name=str(body.get("name") or ""), cid=str(body.get("id") or ""),
+                            allow_local=bool(cfg.get("ai_allow_local", False)),
                         )
                     except ValueError as exc:
                         return self._json(400, {"ok": False, "message": str(exc)})

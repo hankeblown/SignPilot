@@ -267,7 +267,7 @@ def detect_signin(runtime, raw_url: str, name_hint: str = "", cookie_override: s
         h.update(base_headers)
         h.update(headers or {})
         try:
-            r = http.request("GET", target, headers=h, timeout=timeout)
+            r = http.request("GET", target, headers=h, timeout=timeout, allow_local=True)
             return r.status, r.text, r.data
         except HttpError:
             return 0, "", None

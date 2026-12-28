@@ -9,13 +9,13 @@ import os
 from ..infra.http_client import HttpClient
 
 
-def fetch_ledger_payload(url: str, http: HttpClient = None, timeout: float = 15.0):
+def fetch_ledger_payload(url: str, http: HttpClient = None, timeout: float = 15.0, allow_local: bool = False):
     url = (url or "").strip()
     if not url:
         raise ValueError("未配置云端账本地址")
     if url.startswith(("http://", "https://")):
         h = http or HttpClient()
-        r = h.request("GET", url, timeout=timeout)
+        r = h.request("GET", url, timeout=timeout, allow_local=allow_local)
         if not (200 <= r.status < 300):
             raise ValueError(f"拉取失败：HTTP {r.status}")
         data = json.loads(r.text)
@@ -29,18 +29,18 @@ def fetch_ledger_payload(url: str, http: HttpClient = None, timeout: float = 15.
     return {"rows": rows, "signature": signature, "raw": data}
 
 
-def fetch_ledger_rows(url: str, http: HttpClient = None, timeout: float = 15.0) -> list:
-    return fetch_ledger_payload(url, http=http, timeout=timeout)["rows"]
+def fetch_ledger_rows(url: str, http: HttpClient = None, timeout: float = 15.0, allow_local: bool = False) -> list:
+    return fetch_ledger_payload(url, http=http, timeout=timeout, allow_local=allow_local)["rows"]
 
 
-def pull_cloud_ledger(runtime, url: str = "", timeout: float = 15.0) -> dict:
+def pull_cloud_ledger(runtime, url: str = "", timeout: float = 15.0, allow_local: bool = False) -> dict:
     """拉取并导入云端账本；幂等，可重复调用。"""
     cfg_url = runtime.settings.load().get("cloud_ledger_url") or os.environ.get("SIGNPILOT_CLOUD_LEDGER_URL") or ""
     url = (url or cfg_url or "").strip()
     if not url:
         return {"ok": False, "message": "未配置云端账本地址（设置 → 云端与导出 → 云端账本地址）"}
     try:
-        payload = fetch_ledger_payload(url, runtime.http, timeout=timeout)
+        payload = fetch_ledger_payload(url, runtime.http, timeout=timeout, allow_local=allow_local)
     except Exception as exc:
         return {"ok": False, "message": f"拉取云端账本失败：{str(exc)[:140]}"}
     rows = payload["rows"]

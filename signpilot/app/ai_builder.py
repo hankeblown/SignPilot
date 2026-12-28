@@ -231,7 +231,7 @@ def _secrets_from_curl(curl_text: str, spec: dict) -> dict:
 
 
 def generate_with_ai(curl_or_desc: str, api_key: str, base_url: str, model: str,
-                     name: str = "", cid: str = "") -> dict:
+                     name: str = "", cid: str = "", allow_local: bool = False) -> dict:
     """生成能力 manifest。返回 {manifest, yaml, secrets, warnings, source}。"""
     text = (curl_or_desc or "").strip()
     if not text:
@@ -261,7 +261,7 @@ def generate_with_ai(curl_or_desc: str, api_key: str, base_url: str, model: str,
     http = HttpClient()
     try:
         r = http.request("POST", url, headers={"Authorization": "Bearer " + api_key, "Content-Type": "application/json"},
-                         json_body=payload, timeout=60)
+                         json_body=payload, timeout=60, allow_local=allow_local)
     except HttpError as exc:
         raise ValueError(f"AI 接口请求失败：{str(exc)[:160]}")
     if r.status >= 400:

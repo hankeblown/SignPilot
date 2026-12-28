@@ -1,4 +1,5 @@
-"""HTTP 客户端：禁用重定向、charset 识别、429/5xx 指数退避重试、响应大小上限。"""
+"""HTTP 客户端：禁用重定向、DNS 解析后 SSRF 校验、对端 IP 复核、charset 识别、重试与响应大小上限。"""
+import http.client
 import json
 import random
 import re
@@ -10,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 
 from ..core.errors import HttpError
+from ..core.policy import check_resolved_ips, resolve_host_ips
 
 MAX_BYTES = 2 * 1024 * 1024
 RETRY_STATUS = (429, 500, 502, 503, 504)
@@ -61,14 +63,92 @@ def _is_local(url: str) -> bool:
     return host in ("127.0.0.1", "localhost", "::1")
 
 
-class HttpClient:
-    def __init__(self, max_bytes: int = MAX_BYTES):
-        self.max_bytes = max_bytes
-        self._no_proxy = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
-        self._default = urllib.request.build_opener(_NoRedirect())
+class _PeerCheckedHTTPConnection(http.client.HTTPConnection):
+    _sp_validator = None
 
-    def _opener(self, url: str):
-        return self._no_proxy if _is_local(url) else self._default
+    def connect(self):
+        super().connect()
+        _check_peer(self)
+
+
+class _PeerCheckedHTTPSConnection(http.client.HTTPSConnection):
+    _sp_validator = None
+
+    def connect(self):
+        super().connect()
+        _check_peer(self)
+
+
+def _check_peer(conn):
+    validator = getattr(type(conn), "_sp_validator", None)
+    if validator is None:
+        return
+    try:
+        peer = conn.sock.getpeername()[0]
+    except Exception:
+        peer = ""
+    ok, reason = validator(str(peer))
+    if not ok:
+        try:
+            conn.close()
+        except Exception:
+            pass
+        raise HttpError(reason)
+
+
+class HttpClient:
+    def __init__(self, max_bytes: int = MAX_BYTES, resolver=None):
+        self.max_bytes = max_bytes
+        self.resolver = resolver
+
+    @staticmethod
+    def _is_local(url: str) -> bool:
+        return _is_local(url)
+
+    def _resolve_and_validate(self, url: str, allow_local: bool):
+        """urlopen 前解析 DNS 并校验全部 IP；解析失败或命中本地/内网一律 fail-closed。"""
+        p = urllib.parse.urlparse(url)
+        host = (p.hostname or "").strip().lower()
+        if not host:
+            raise HttpError("URL 缺少主机名")
+        port = p.port or (443 if (p.scheme or "").lower() == "https" else 80)
+        try:
+            ips = resolve_host_ips(host, port, resolver=self.resolver)
+        except Exception:
+            raise HttpError(f"DNS 解析失败，已拒绝请求（{host}）")
+        ok, reason = check_resolved_ips(ips, host, allow_local)
+        if not ok:
+            raise HttpError(reason)
+        return host, ips
+
+    def _build_opener(self, url: str, host: str, ips: list, allow_local: bool):
+        allowed = set(ips)
+
+        def validator(peer: str):
+            ok, reason = check_resolved_ips([peer], host, allow_local)
+            if not ok:
+                return False, reason
+            if peer not in allowed:
+                return False, f"连接对端地址 {peer} 与 DNS 解析结果不一致，已拦截（DNS rebinding 防护）"
+            return True, ""
+
+        class Conn(_PeerCheckedHTTPConnection):
+            _sp_validator = validator
+
+        class SConn(_PeerCheckedHTTPSConnection):
+            _sp_validator = validator
+
+        class H(urllib.request.HTTPHandler):
+            def http_open(self, req):
+                return self.do_open(Conn, req)
+
+        class HS(urllib.request.HTTPSHandler):
+            def https_open(self, req):
+                return self.do_open(SConn, req, context=self._context, check_hostname=self._check_hostname)
+
+        handlers = [H(), HS(), _NoRedirect()]
+        handlers.append(urllib.request.ProxyHandler({}) if _is_local(url) else urllib.request.ProxyHandler())
+        return urllib.request.build_opener(*handlers)
 
     def request(
         self,
@@ -80,6 +160,7 @@ class HttpClient:
         timeout: float = 15.0,
         retries: int = 0,
         backoff: float = 0.3,
+        allow_local: bool = False,
     ) -> Response:
         method = (method or "GET").upper()
         hdrs = {str(k): str(v) for k, v in (headers or {}).items() if v is not None}
@@ -95,10 +176,12 @@ class HttpClient:
 
         attempt = 0
         while True:
+            host, ips = self._resolve_and_validate(url, allow_local)
+            opener = self._build_opener(url, host, ips, allow_local)
             try:
                 req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
                 try:
-                    resp = self._opener(url).open(req, timeout=timeout)
+                    resp = opener.open(req, timeout=timeout)
                     status = getattr(resp, "status", 200)
                     raw = resp.read(self.max_bytes)
                     resp_headers = dict(resp.headers.items())

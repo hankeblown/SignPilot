@@ -24,6 +24,7 @@ DEFAULTS = {
     "points_per_yuan": 100,
     "monthly_cost": 0,
     "cloud_ledger_url": "",
+    "ai_allow_local": False,           # 允许 AI 接口使用本地/内网地址（如本机 Ollama）
     "disabled_builtins": [],        # 被用户停用的内置适配器 id 列表
 }
 

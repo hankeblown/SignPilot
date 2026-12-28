@@ -103,7 +103,7 @@ class TestAIBuilder(RuntimeCase):
     def test_generate_with_ai_and_secrets(self):
         ai = FakeAI(GOOD_YAML)
         try:
-            res = generate_with_ai(CURL, "sk-test", ai.base, "fake-model", name="我的站", cid="mysite")
+            res = generate_with_ai(CURL, "sk-test", ai.base, "fake-model", name="我的站", cid="mysite", allow_local=True)
             self.assertEqual(res["source"], "ai")
             self.assertEqual(res["manifest"]["runtime"], "http")
             self.assertEqual(res["manifest"]["permissions"]["network"]["hosts"], ["api.example.com"])
@@ -119,7 +119,7 @@ class TestAIBuilder(RuntimeCase):
         ai = FakeAI(bad)
         try:
             with self.assertRaises(ValueError) as ctx:
-                generate_with_ai(CURL, "sk-test", ai.base, "fake-model")
+                generate_with_ai(CURL, "sk-test", ai.base, "fake-model", allow_local=True)
             self.assertIn("明文", str(ctx.exception))
         finally:
             ai.stop()
@@ -128,7 +128,7 @@ class TestAIBuilder(RuntimeCase):
         sneaky = GOOD_YAML.replace("runtime: http", "runtime: command")
         ai = FakeAI(sneaky)
         try:
-            res = generate_with_ai(CURL, "sk-test", ai.base, "fake-model")
+            res = generate_with_ai(CURL, "sk-test", ai.base, "fake-model", allow_local=True)
             self.assertEqual(res["manifest"]["runtime"], "http")
         finally:
             ai.stop()
@@ -144,7 +144,7 @@ class TestAIBuilder(RuntimeCase):
     def test_api_preview_and_apply(self):
         ai = FakeAI(GOOD_YAML)
         self.rt.vault.set("ai.key", "sk-test")
-        self.rt.settings.update({"ai_base_url": ai.base, "ai_model": "fake-model"})
+        self.rt.settings.update({"ai_base_url": ai.base, "ai_model": "fake-model", "ai_allow_local": True})
         srv = ApiServer(self.rt)
         srv.start()
         auth = {"X-SignPilot-Token": srv.token}

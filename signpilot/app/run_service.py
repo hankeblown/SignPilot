@@ -158,7 +158,7 @@ class RunService:
             raise PolicyError(reason)
         timeout = float(self.settings.get("timeout_sec", 15))
         return self.http.request(method, url, headers=headers, json_body=json_body, body=body,
-                                 timeout=timeout, retries=retries)
+                                 timeout=timeout, retries=retries, allow_local=cap.allow_local)
 
     # ---------- 辅助解析 ----------
     def _message(self, cap, resp) -> str:

@@ -141,10 +141,10 @@ class TestCloudPull(RuntimeCase):
         try:
             url = f"http://127.0.0.1:{srv.port}/cloud-ledger/latest.json"
             self.rt.settings.update({"cloud_ledger_url": url})
-            r1 = pull_cloud_ledger(self.rt)
+            r1 = pull_cloud_ledger(self.rt, allow_local=True)
             self.assertTrue(r1["ok"], r1)
             self.assertEqual(r1["inserted"], 1)
-            r2 = pull_cloud_ledger(self.rt)
+            r2 = pull_cloud_ledger(self.rt, allow_local=True)
             self.assertEqual(r2["inserted"], 0)
             self.assertEqual(r2["skipped"], 1)
             self.assertTrue(self.rt.ledger.verify_chain()["ok"])
