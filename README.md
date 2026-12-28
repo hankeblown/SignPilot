@@ -195,6 +195,20 @@ Claude Desktop / Trae / Cursor / 其他 MCP 客户端配置示例：
 
 所有 `run` / `status` / `report` / `ledger` 命令都支持 `--json`，方便脚本与 Agent 消费。
 
+### Windows 可执行文件（可选）
+
+```bash
+python -m pip install pyinstaller
+python scripts/build_exe.py        # 产物：dist/SignPilot.exe（约 7.6 MB）
+```
+
+- 双击 `SignPilot.exe`：启动本地控制台并自动打开浏览器
+- `SignPilot.exe demo --open`：一键演示
+- `SignPilot.exe mcp`：作为 MCP Server（stdio）运行
+- `SignPilot.exe serve --port 8765` / `report --json` 等 CLI 子命令同样可用
+
+> 也可以把 `dist/SignPilot.exe` 手动上传到 GitHub Releases 供他人下载。
+
 ---
 
 ## MCP Server

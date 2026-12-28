@@ -390,11 +390,17 @@ def build_parser():
 
 
 def main(argv=None) -> int:
+    # Windows 控制台 / 管道默认可能是 GBK；统一为 UTF-8，保证中文输出与 JSON / MCP 协议一致
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     parser = build_parser()
     args = parser.parse_args(argv)
     if not args.cmd:
-        parser.print_help()
-        return 0
+        # 无参数（例如双击 exe）：直接启动本地控制台并打开浏览器，获得桌面应用体验
+        return cmd_serve(argparse.Namespace(home=args.home, port=0, open=True))
     handlers = {
         "init": cmd_init,
         "doctor": cmd_doctor,

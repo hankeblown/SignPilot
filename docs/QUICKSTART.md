@@ -22,6 +22,15 @@ python -m signpilot demo --open
 python -m signpilot demo --no-serve
 ```
 
+### Windows 可执行文件（可选）
+
+```bash
+python -m pip install pyinstaller
+python scripts/build_exe.py        # 产物：dist/SignPilot.exe
+```
+
+双击 `SignPilot.exe` 会启动本地控制台并打开浏览器；也支持 `SignPilot.exe demo --open`、`SignPilot.exe mcp`、`SignPilot.exe serve --port 8765` 等全部子命令。
+
 ## 3. 数据目录
 
 默认 `~/.signpilot/`：
