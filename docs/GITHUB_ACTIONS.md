@@ -13,7 +13,18 @@
 
 ---
 
-## 第一步：准备配方
+## 最省事的方式（推荐普通用户使用）
+
+打开桌面软件 → **通知和定时** → 点右下角蓝色按钮 **「一键准备云端材料包」**：
+- 桌面会出现 `SignPilot云端配置包.zip`，解压后把里面的 `my_recipes` 文件夹直接拖到 GitHub 仓库网页（Add file → Upload files）上传即可，不用本地装 Git。
+- 软件同一页面会列出**所有需要创建的 Secret 名字**（点一下复制名字），去 GitHub 仓库 `Settings → Secrets and variables → Actions` 逐个粘贴你的 Cookie 值即可。流水线会自动按名字对号入座。
+- 不想配通知的话忽略 `NOTIFY_WEBHOOK` 那一行即可。
+
+下面是手动/程序员方式的说明。
+
+---
+
+## 第一步：准备配方（手动方式）
 
 1. 在本地 SignPilot「cURL 导入工坊」粘贴 cURL 生成配方。你会得到一段干净的 YAML 和若干 `secret_keys`（例如 `juejin.cookie`）。
 2. 将 YAML 文件放进仓库的 **`my_recipes/`** 目录，例如 `my_recipes/juejin.yaml`。

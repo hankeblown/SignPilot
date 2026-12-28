@@ -192,5 +192,66 @@ class TestNotifyAndSecretsInject(unittest.TestCase):
         self.assertEqual(out, "abc123cookie")
 
 
+class TestCloudPrepareAndSkip(unittest.TestCase):
+    def test_01_cloud_prepare_zip_has_no_secrets(self):
+        import zipfile
+        secret_val = "SECRET_FOR_ZIP_TEST_112233"
+        vdir = tempfile.mkdtemp(prefix="sp_cp_")
+        v = Vault(os.path.join(vdir, "vault.bin"))
+        v.set("demo.cookie", secret_val)
+        st = Storage(os.path.join(vdir, "h.db"))
+        runner = FakeRunner()
+        srv = ApiServer(FakeRegistry(v), v, st, runner)
+        port = srv.start()
+        try:
+            import http.client
+            # 临时把桌面指向可写位置不影响，接口默认写 ~/Desktop 或 exports，这里直接调用看返回并清理 zip
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            body = b"{}"
+            conn.request("POST", "/api/cloud/prepare", body=body,
+                         headers={"Content-Type": "application/json", "X-SignPilot-Token": srv.token,
+                                  "Host": "127.0.0.1"})
+            resp = conn.getresponse()
+            data = json.loads(resp.read())
+            conn.close()
+            self.assertTrue(data["ok"])
+            self.assertTrue(os.path.isfile(data["zip_path"]))
+            # 读取 zip 校验无明文密钥，且含 my_recipes/*.yaml 与操作步骤
+            with zipfile.ZipFile(data["zip_path"]) as zf:
+                names = zf.namelist()
+                self.assertIn("操作步骤.txt", names)
+                self.assertTrue(any(n.startswith("my_recipes/") and n.endswith(".yaml") for n in names))
+                for n in names:
+                    self.assertNotIn(secret_val.encode(), zf.read(n))
+            os.remove(data["zip_path"])
+        finally:
+            srv.stop()
+            import shutil
+            shutil.rmtree(vdir, ignore_errors=True)
+
+    def test_02_runner_skips_missing_vault_keys_without_failing(self):
+        import queue
+        from signpilot.runner import Runner
+        vdir = tempfile.mkdtemp(prefix="sp_sk_")
+        v = Vault(os.path.join(vdir, "vault.bin"))
+        st = Storage(os.path.join(vdir, "h.db"))
+        reg = FakeRegistry(v)  # demo 配方声明了必填 demo.cookie 但 vault 为空
+
+        class R(Runner):
+            pass
+        runner = R(reg, v, st, lambda: {"recipe_enabled": {"demo": True}})
+        runner.run_async(ids=["demo"], mode="claim")
+        for _ in range(50):
+            if not runner.active and runner.recent.get("demo"):
+                break
+            time.sleep(0.1)
+        self.assertEqual(runner.recent["demo"]["status"], "SKIPPED")
+        self.assertFalse(runner.active)
+        # SKIPPED 不写入历史账本，不产生脏统计
+        self.assertEqual(st.get_stats()["total_runs"], 0)
+        import shutil
+        shutil.rmtree(vdir, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()

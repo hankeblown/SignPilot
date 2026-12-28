@@ -38,6 +38,7 @@ DEFAULT_CONFIG = {
     "ai_model": "",
     "disabled": [],
     "recipe_enabled": {},
+    "hide_tip": False,
 }
 
 

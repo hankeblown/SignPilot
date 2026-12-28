@@ -19,7 +19,7 @@ Paste a cURL command → get a secret-free shareable YAML recipe → run it loca
 
 Most check-in tools either hardcode cookies into plain-text config files or require a heavy Docker/QingLong stack. SignPilot separates **secrets** from **recipes**:
 
-- **5-second onboarding**: Copy a request as cURL from browser DevTools (F12 → Network), paste it in the Import Studio. Cookie/Authorization/Token values are extracted into an encrypted **DPAPI vault** and replaced with `{{vault.key}}` placeholders.
+- **Copy-paste onboarding (no code/YAML needed)**: Open "添加新平台" (Add platform) — 3 illustrated steps on screen. Paste and click once; Cookie is extracted into the DPAPI vault. YAML source and AI options stay collapsed for developers who want them. Cookie/Authorization/Token values are extracted into an encrypted **DPAPI vault** and replaced with `{{vault.key}}` placeholders.
 - **Zero runtime dependencies**: Pure Python 3.10+ standard library. Desktop UI runs in an isolated Edge `--app` window (no extension sync, no personal browser popups).
 - **Three ways to run**:
   - **Desktop**: Click once, verify results, auto-exit with a cancellable countdown. Ships with built-in local adapters for WorkBuddy, Trae CN, and Qoder CN (reads local login state automatically).
@@ -48,8 +48,8 @@ python scripts/build_exe.py   # produces dist/SignPilot.exe
 
 ## Cloud Setup (GitHub Actions) — 3 steps
 
-1. **Fork** this repository. Put your secret-free YAML recipes into **`my_recipes/`** (tracked by Git; `custom_recipes/` and `data/` are gitignored).
-2. Open **Settings → Secrets and variables → Actions** and add secrets named after the vault keys (`juejin.cookie` → secret name **`JUEJIN_COOKIE`**). Optionally add `NOTIFY_WEBHOOK` for push alerts.
+1. In the desktop app open **通知和定时** and click **一键准备云端材料包**. It creates `SignPilot云端配置包.zip` on your Desktop (containing a ready-to-upload `my_recipes/` folder and step-by-step instructions) plus a clickable Secret-name checklist. Fork the repo on GitHub and upload `my_recipes/` via the web UI.
+2. Open **Settings → Secrets and variables → Actions** and add the secrets from the checklist (`juejin.cookie` → **`JUEJIN_COOKIE`**). Optionally add `NOTIFY_WEBHOOK` for push alerts.
 3. Go to the **Actions** tab and enable **`SignPilot Daily Cloud`** (defaults to 08:10 Beijing time daily; trigger manually with **Run workflow** to test).
 
 ## Recipe Example

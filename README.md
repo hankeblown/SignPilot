@@ -3,7 +3,7 @@
 # 🧭 SignPilot · 积分领航
 
 **AI 时代的多平台签到与积分自动驾驶。**
-粘贴一条 cURL → 5 秒生成零明文密钥的安全配方 → 本地一键领，或云端 24 小时替你领。
+复制粘贴一下 → 自动领积分、领完自动退出 → 想挂云端的话，电脑关机也能领。
 
 [English](README.en.md) · [快速上手](#-快速上手) · [云端托管（电脑关机也能领）](#-云端无人值守github-actions) · [编写配方](docs/WRITING_RECIPES.md)
 
@@ -38,12 +38,13 @@
 
 ## ✨ 核心亮点
 
-### 1. 🪄 cURL 导入工坊：5 秒接入任何网站
-1. 网页登录目标平台 → 按 `F12` → `Network`（网络）→ 点一下「签到」→ 右键那条请求选 **Copy as cURL**。
-2. 粘贴进 SignPilot 的「cURL 导入工坊」。
-3. 它自动识别 `Cookie`、`Authorization`、`Token`、请求体里的密钥字段，**加密存进保险箱**，生成干净的 YAML。
+### 1. 🪄 复制粘贴就能加新平台（不会代码也能用）
+界面里完全不用看懂 YAML 或技术名词：
+1. 点顶部「**添加新平台**」，上面直接写着 **3 步图解**（登录网站 → 按 `F12` 点「网络」复制一条签到请求 → 粘贴回来）。
+2. 点蓝色按钮「**粘贴剪贴板并添加**」就完事了。Cookie 自动加密存进本机保险箱，不用手工填表。
+3. 程序员想看代码？展开「我是程序员，先看看生成的代码」即可；平台设置里的 YAML 源码也默认折叠在「程序员专用」入口里。
 
-![cURL 导入工坊](docs/assets/studio.png)
+![添加新平台：3 步复制粘贴](docs/assets/add_platform.png)
 
 ### 2. 🔐 安全不是口号，是架构
 - **DPAPI 加密落盘**：`data/vault.bin` 使用 Windows 当前用户 DPAPI 加密（非 Windows 使用口令派生流加密 + HMAC 完整性校验），文件拷到别的电脑也无法解密。
@@ -53,13 +54,13 @@
 - **CI 密钥泄露门禁**：`scripts/lint_recipes.py` 自动扫描仓库内 YAML 是否混入明文 Cookie / JWT / API Key。
 
 ### 3. ☁️ 云端无人值守：电脑关机也能签到
-- Fork 仓库 → 把不含密钥的 YAML 放进 `my_recipes/` → 在仓库 Secrets 里填 Cookie → 完成。
+- **不用手敲路径、不用人脑换算 Secret 名**：在软件「通知和定时」页点一下「**一键准备云端材料包**」，桌面直接生成 `SignPilot云端配置包.zip`（内含所有平台的 YAML 和图文步骤）+ 一张**可点击复制的密码代号清单**。
 - 默认每天 **北京时间 08:10** 自动执行（可在 `.github/workflows/daily.yml` 修改 cron）。
 - 内置 `SECRETS_JSON` 自动注入：你在 Secrets 里加 `MYSITE_COOKIE`，流水线自动映射给 `{{vault.mysite.cookie}}`，**不用手写 env 映射表**。
 - 签到失败自动创建/追加 **GitHub Issue** 告警（已做去重，不会刷屏）；支持 Bark、Server酱、企业微信、飞书、自定义 Webhook 推送。
 - 云端工作流内置 `lint_recipes.py` CI，任何人往你仓库提 PR 塞明文密钥都会被拦截。
 
-![推送与云端](docs/assets/cloud.png)
+![通知、定时与一键云端材料包](docs/assets/cloud.png)
 
 ### 4. 📊 看得见的成就感：热力图、连续打卡与节省时间账本
 - 14 周 GitHub 风格打卡热力图、连续签到天数（Streak）、累计节省时间。
@@ -81,7 +82,8 @@
 ### 方式 A：直接使用打包好的桌面应用（Windows）
 1. 在 Releases（或自己运行 `python scripts/build_exe.py`）获取 `SignPilot.exe`。
 2. 双击运行 → 自动打开独立桌面窗口（**隔离 Edge profile，绝不弹出你的个人浏览器或同步你的扩展**）。
-3. WorkBuddy / Trae CN / Qoder CN 默认已就绪，点 **⚡ 一键领取** 即可；底部默认勾选「领完退出」。
+3. 标着「免设置」的平台（WorkBuddy / Trae CN / Qoder CN）不用填任何东西，直接点右下角 **一键领取**（默认勾选「领完自动退出」）。
+4. 哪个平台标着「未填 Cookie」，卡片上直接显示橙色 **去填登录信息** 按钮，点进去照着图解粘贴就行；没填的平台批量跑时会自动跳过，不会报红一片。
 
 ### 方式 B：源码运行（零依赖）
 ```bash
@@ -105,12 +107,9 @@ python cli.py --list              # 查看所有配方 ID
 
 三步让你的仓库在云端替你打卡：
 
-1. **Fork 本仓库**，把你生成的安全 YAML 放进 **`my_recipes/`** 目录（此目录会被 Git 追踪；而本地私密目录 `custom_recipes/` 与 `data/` 已被 `.gitignore` 排除）。
-   - 启用内置示例：把 `recipes/` 里喜欢的配方复制到 `my_recipes/`，并设 `enabled: true` 改好 URL。
-2. 进入 GitHub 仓库 **Settings → Secrets and variables → Actions → New repository secret**：
-   - 添加 Cookie/Token 密钥，命名规则为 Vault key 大写、点号换下划线。例如配方里引用 `{{vault.juejin.cookie}}`，Secret 名就填 **`JUEJIN_COOKIE`**。
-   - 需要推送就再加一条名为 **`NOTIFY_WEBHOOK`** 的 Secret（支持企业微信/飞书/自定义 Webhook）。
-3. 打开仓库 **Actions** 标签页，启用 **`SignPilot Daily Cloud`** 工作流。可以先点 **Run workflow** 手动跑一次验证，之后每天自动运行；失败会自动建 Issue 通知你。
+1. **一键打包**：在软件「通知和定时」页点「**一键准备云端材料包**」，桌面得到 `SignPilot云端配置包.zip`。解压后把里面的 `my_recipes` 文件夹上传到你 **Fork** 的仓库（GitHub 网页 `Add file → Upload files` 即可，不用装 Git）。
+2. **照着清单填密码**：软件页面下方已经列出了每个 Secret 叫什么名字（点一下复制名字），去仓库 **Settings → Secrets and variables → Actions** 逐个粘贴值就行（名字直接填 `JUEJIN_COOKIE` 或完整 `SIGNPILOT_SECRET_...` 都能自动识别）。需要手机推送再加一个 `NOTIFY_WEBHOOK`。
+3. **启用工作流**：打开仓库 **Actions** 页，启用 **`SignPilot Daily Cloud`**。先点 **Run workflow** 手动试跑一次，之后每天自动运行；失败会自动建 Issue 通知你。
 
 详细教程见 **[docs/GITHUB_ACTIONS.md](docs/GITHUB_ACTIONS.md)**。
 
@@ -118,8 +117,8 @@ python cli.py --list              # 查看所有配方 ID
 
 ## 📦 自定义与分享配方
 
-- **本地私用**：放在 `custom_recipes/*.yaml`（不会进 Git），在界面里直接编辑。
-- **分享给社区 / 云端用**：点「实时日志 → 导出公开配方包」，或直接分享生成的 YAML。
+- **本地私用**：放在 `custom_recipes/*.yaml`（不会进 Git），在软件里粘贴 cURL 添加后默认也是写到这里。
+- **分享给社区 / 云端用**：点「运行日志 → 导出所有公开代码包」，或用「一键准备云端材料包」生成 zip。
 - 提交 PR 到 `my_recipes/` 前请确保 CI 里的密钥泄露检查通过。
 
 YAML 最小示例：

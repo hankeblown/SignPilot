@@ -87,7 +87,7 @@ def send_notification(cfg: dict, vault, results: list, force: bool = False) -> d
 
     try:
         if ntype == "bark":
-            base = (barks or webhook).rstrip("/")
+            base = (webhook or barks).rstrip("/")
             u = f"{base}/{urllib.parse.quote(title)}/{urllib.parse.quote(body)}?group=SignPilot"
             with urllib.request.urlopen(u, timeout=15) as r:
                 sent["bark"] = r.status == 200

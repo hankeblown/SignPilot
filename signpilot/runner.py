@@ -124,40 +124,57 @@ class Runner:
                     continue
             selected.append(it)
 
-        # 把查询模式默认排除本地慢查询之外的策略交给 status 自己决定
+        # 必填密钥未填写的任务友好跳过：不发注定 401 的请求，也不计入失败
+        from .models import SKIPPED
+        ready_items = []
+        skipped_items = []
+        for it in selected:
+            req_keys = [s.get("key") for s in (getattr(it, "vault_schema", None) or [])
+                        if isinstance(s, dict) and s.get("required") is not False and s.get("key")]
+            missing = [k for k in req_keys if not self.vault.has(k)]
+            if missing:
+                skipped_items.append((it, TaskResult(SKIPPED, "还没填登录信息（Cookie/Token），已自动跳过；填好后就能一起领了")))
+            else:
+                ready_items.append(it)
+
         results = []
+
+        def handle_result(it, res):
+            self.recent[it.recipe_id] = {
+                **res.to_dict(), "recipe_id": it.recipe_id, "name": it.name,
+                "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
+            }
+            results.append({"recipe_id": it.recipe_id, "name": it.name, **res.to_dict()})
+            if mode == "claim" and res.status != SKIPPED:
+                try:
+                    self.storage.record(it.recipe_id, it.name, it.category, mode, res)
+                except Exception as se:
+                    self._log(f"写入历史库失败：{se}", "warn")
+            tag = "ok" if res.ok else ("warn" if res.status == "SKIPPED" else "error")
+            self._log(f"[{it.name}] {res.status} · {res.message}" +
+                      (f"（{res.amount} 积分）" if res.amount else ""), tag, it.recipe_id)
+            self.emit({"type": "result", "recipe_id": it.recipe_id, "result": res.to_dict()})
+
         self.emit({"type": "batch_start", "mode": mode, "total": len(selected), "auto_exit": auto_exit})
         self._log(f"开始{'状态查询' if mode == 'status' else '自动领取'}，共 {len(selected)} 个任务")
         try:
-            if not selected:
-                self._log("没有可运行的任务（检查是否全部被禁用）", "warn")
+            for it, sres in skipped_items:
+                handle_result(it, sres)
+            if not ready_items:
+                self._log("没有待执行的任务（检查开关是否打开，或是否有未填写的 Cookie）", "warn")
             else:
                 workers = max(1, min(8, int(cfg.get("concurrency", 3))))
                 timeout = int(cfg.get("timeout_sec", 60))
                 retry = int(cfg.get("retry", 1) if mode == "claim" else 0)
                 with ThreadPoolExecutor(max_workers=workers) as pool:
-                    futs = {pool.submit(self._exec_one, it, mode, timeout, retry): it for it in selected}
+                    futs = {pool.submit(self._exec_one, it, mode, timeout, retry): it for it in ready_items}
                     for fut in as_completed(futs):
                         it = futs[fut]
                         try:
                             res = fut.result()
                         except Exception as exc:
                             res = TaskResult(FAILED, str(exc)[:160])
-                        self.recent[it.recipe_id] = {
-                            **res.to_dict(), "recipe_id": it.recipe_id, "name": it.name,
-                            "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
-                        }
-                        results.append({"recipe_id": it.recipe_id, "name": it.name,
-                                        **res.to_dict()})
-                        if mode == "claim":
-                            try:
-                                self.storage.record(it.recipe_id, it.name, it.category, mode, res)
-                            except Exception as se:
-                                self._log(f"写入历史库失败：{se}", "warn")
-                        tag = "ok" if res.ok else ("warn" if res.status == "SKIPPED" else "error")
-                        self._log(f"[{it.name}] {res.status} · {res.message}" +
-                                  (f"（{res.amount} 积分）" if res.amount else ""), tag, it.recipe_id)
-                        self.emit({"type": "result", "recipe_id": it.recipe_id, "result": res.to_dict()})
+                        handle_result(it, res)
         finally:
             # 先释放 active 再发完成事件，避免前端收到完成立刻发下一轮被拒的竞态
             with self._lock:

@@ -350,6 +350,67 @@ class ApiServer:
                     json.dump(bundle, open(out_p, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
                     return self._send_json(200, {"ok": True, "path": out_p, "count": len(bundle["recipes"])})
 
+                if path == "/api/cloud/prepare":
+                    # 为普通用户一键生成：1) 含全部安全 YAML 的 zip 包 2) 需要添加的 GitHub Secret 名称清单
+                    import re
+                    import zipfile
+                    from .yamlutil import dump_yaml
+                    from .engine import YamlRecipe
+                    recipes = [r for r in srv.registry.all() if isinstance(r, YamlRecipe)]
+                    # 收集全部声明的密钥项并关联平台名
+                    secret_rows = []
+                    seen_keys = set()
+                    for r in recipes:
+                        for s in getattr(r, "vault_schema", []) or []:
+                            k = str(s.get("key") or "").strip()
+                            if not k or k in seen_keys:
+                                continue
+                            seen_keys.add(k)
+                            gh = "SIGNPILOT_SECRET_" + re.sub(r"[^A-Za-z0-9]", "_", k).upper()
+                            # 简洁名也能被 SECRETS_JSON 自动映射
+                            short = re.sub(r"[^A-Za-z0-9]", "_", k).upper()
+                            secret_rows.append({
+                                "key": k,
+                                "github_name": short,
+                                "github_name_full": gh,
+                                "label": s.get("label") or k,
+                                "recipe_name": r.name,
+                                "configured": srv.vault.has(k),
+                            })
+                    # 推送通知密钥也加入提示（不暴露值）
+                    secret_rows.append({
+                        "key": "notify.webhook", "github_name": "NOTIFY_WEBHOOK",
+                        "github_name_full": "SIGNPILOT_SECRET_NOTIFY_WEBHOOK",
+                        "label": "手机推送通知地址（不需要推送可不填）", "recipe_name": "全局推送",
+                        "configured": srv.vault.has("notify.webhook"),
+                    })
+                    desktop = os.path.join(os.path.expanduser("~"), "Desktop")
+                    out_dir = desktop if os.path.isdir(desktop) else os.path.join(os.path.dirname(srv.vault.path), "exports")
+                    os.makedirs(out_dir, exist_ok=True)
+                    zip_path = os.path.join(out_dir, "SignPilot云端配置包.zip")
+                    guide_lines = [
+                        "SignPilot 云端自动签到 - 3 步搞定（电脑关机也能领）",
+                        "",
+                        "第 1 步：把这个压缩包解压，里面有一个 my_recipes 文件夹。",
+                        "        把它放到你 Fork 的 SignPilot 仓库里（和 README.md 同一层），然后提交（git add / commit / push）。",
+                        "",
+                        "第 2 步：打开 GitHub 仓库网页 -> Settings -> Secrets and variables -> Actions -> New repository secret。",
+                        "        按下面清单逐个添加（Name 填英文代号，Secret 粘贴对应的 Cookie/网址）：",
+                    ]
+                    for s in secret_rows:
+                        guide_lines.append(f"          {s['github_name']:<32}  <- {s['recipe_name']} - {s['label']}（本机已填写: {'是' if s['configured'] else '否'}）")
+                    guide_lines += [
+                        "",
+                        "第 3 步：打开仓库上方的 Actions 页面 -> 左侧点 SignPilot Daily Cloud -> 点 Enable workflow（启用）。",
+                        "        点右侧 Run workflow 可以先手动测试一次。之后每天会自动运行，失败了会自动发 Issue 提醒你。",
+                    ]
+                    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                        zf.writestr("操作步骤.txt", "\n".join(guide_lines))
+                        for r in recipes:
+                            zf.writestr(f"my_recipes/{r.recipe_id}.yaml", dump_yaml(r.spec))
+                    return self._send_json(200, {"ok": True, "zip_path": zip_path,
+                                                 "recipe_count": len(recipes), "secrets": secret_rows})
+
                 if path == "/api/shutdown":
                     self._send_json(200, {"ok": True})
                     if srv.on_shutdown:
