@@ -16,9 +16,9 @@
   <a href="README.md">简体中文</a>
 </p>
 
-> **Positioning**: SignPilot 2.x is an **experimental tool for developers, not a consumer-ready app**. It focuses on one problem: if you use several AI coding tools, their daily free credits/rewards are scattered across clients, easy to miss, and you may not want to hand cookies to a third-party server. It is not a general check-in script marketplace and does not support multi-account abuse.
+> **The current source** separates daily tasks, reward history and developer tools. Start with the isolated demo. Review each permission before claiming from a live account.
 >
-> **v2.6.2** · [Windows download and checksums](https://github.com/hankeblown/SignPilot/releases/tag/v2.6.2) · [Changelog](CHANGELOG.md)
+> **Windows v2.6.2** remains an experimental developer release with the previous interface. The redesigned dashboard has not shipped yet. [Windows download and checksums](https://github.com/hankeblown/SignPilot/releases/tag/v2.6.2) · [Changelog](CHANGELOG.md)
 
 ---
 
@@ -27,8 +27,8 @@
 The dashboard answers three questions.
 
 1. **What is left to do?** Check daily progress, pending actions, previous receipts and configured refresh times. A refresh queries supported platforms in the current view. Balances stay in memory for up to five minutes. Eligibility is stored separately and survives restarts until the next platform refresh or local day boundary. A status check never adds a reward receipt.
-2. **Which actions will run?** A row button claims one reward. The batch button targets eligible platforms in the current view and disappears when there are none. First-time and medium or high-risk claims require a one-time code from the native desktop dialog.
-3. **What did I receive?** The dashboard keeps verified rewards separate from account balances. A missing balance stays unknown. Advanced mode shows the ledger, including duplicate attempts and failed checks.
+2. **Which actions will run?** Check supported platforms first. The batch button targets ready platforms in the current view, including recipes that cannot check status in advance. Retry failed claims individually. First-time and medium or high-risk claims require a one-time code from the native desktop dialog.
+3. **What did I receive?** The dashboard keeps verified rewards separate from account balances. A missing balance stays unknown. Click a chart date to review its receipts. Reward history supports text, date and outcome filters across the full ledger. Developer tools contain MCP configuration, permissions, audit and logs.
 
 **What it does not do**: no cookie selling, account sharing, multi-account farming, or CAPTCHA bypass; it does not promise support for every AI tool — see the table below for built-in platforms and their verification status. Other platforms can be added via cURL import, URL detection, or the login capture window.
 
@@ -36,9 +36,9 @@ The dashboard answers three questions.
 
 ## Real usage
 
-<p align="center"><img src="docs/assets/dashboard.png" alt="SignPilot v2.6.2 compact Windows dashboard with two platforms awaiting a status check" width="96%" /></p>
+<p align="center"><img src="docs/assets/dashboard.png" alt="Unreleased SignPilot dashboard with two platforms awaiting a status check" width="96%" /></p>
 
-[Dark theme](docs/assets/dashboard-dark.png) · [Narrow layout](docs/assets/dashboard-mobile.png) · [Advanced view](docs/assets/dashboard-advanced.png) · [Simulated rewards](docs/assets/daily-board.png)
+[Dark theme](docs/assets/dashboard-dark.png) · [Narrow layout](docs/assets/dashboard-mobile.png) · [Reward history](docs/assets/dashboard-advanced.png) · [Simulated rewards](docs/assets/daily-board.png)
 
 > This screenshot shows a clean local profile with no connected accounts. Run `SignPilot.exe demo --open` to see two simulated rewards worth 25 points in total. Only one platform reports a balance. Demo data stays in a separate ledger.
 
@@ -54,7 +54,7 @@ The dashboard answers three questions.
 | **Any HTTP platform** | cURL import, URL auto-detection, login capture window; cloud hosting supported | Runs under permissions you declare | User-added; depends on the target site's current API |
 | **Demo platforms** | Simulated rewards and balances, API changes and retries | Local simulation in a separate directory | Covered by offline tests |
 
-> The built-in adapters depend on local client sessions and may break when a platform changes its API. **As of 2026-12-28, Live claims on Trae CN and Qoder CN still need verification.** These adapters report activity status. Their account balances are unavailable. The v2.6.2 source includes 219 Python tests and 7 JavaScript tests.
+> The built-in adapters depend on local client sessions and may break when a platform changes its API. **As of 2026-12-28, Live claims on Trae CN and Qoder CN still need verification.** These adapters report activity status. Their account balances are unavailable. The source includes offline Python and JavaScript tests.
 
 ---
 
@@ -73,7 +73,9 @@ The dashboard answers three questions.
 
 1. Double-click `SignPilot.exe`: opens the local console (standalone Edge window, tray-resident; closing the window keeps it running).
 2. Click **Try demo (mock data)**: walks through failure → bounded self-healing → claim → second verification → idempotency → hash-chain check in an isolated directory (does not touch the real ledger).
-3. Sign in to the local Trae CN or Qoder CN client. In the main console, click **Refresh status** (刷新状态), check the enabled platforms, then click **Claim pending** (领取待办). Verify the scope before entering the six-digit code. Scheduling follows the computer’s clock and still requires confirmation for these two adapters.
+3. Sign in to the local Trae CN or Qoder CN client. In v2.6.2, click **Refresh status** (刷新状态), check the enabled platforms, then click **Claim pending** (领取待办). Verify the scope before entering the six-digit code. Scheduling follows the computer’s clock and still requires confirmation for these two adapters.
+
+Desktop refresh reminders are off by default. They use the platform's refresh time and never query or claim rewards. The unreleased source also supports optional quiet hours on the computer's local clock. Reminders skipped during quiet hours are never replayed.
 
 **Option B: run from source (Python 3.9+, zero runtime dependencies)**
 

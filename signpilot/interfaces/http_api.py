@@ -234,6 +234,16 @@ class ApiServer:
 
             def _post(self, path, body):
                 rt = srv.runtime
+                if path == "/api/ledger/search":
+                    # Read-only. Keep free-text searches out of URLs and access logs.
+                    try:
+                        if not isinstance(body, dict):
+                            raise ValueError
+                        history = rt.ledger.history(body.get("query", ""), body.get("result", ""),
+                                                    body.get("date", ""), body.get("page", 1))
+                    except ValueError:
+                        return self._json(400, {"ok": False, "message": "请检查搜索内容、日期和页码"})
+                    return self._json(200, {"ok": True, **history})
                 if path == "/api/updates/check":
                     from ..app.updates import check_for_updates
                     return self._json(200, check_for_updates(__version__))
@@ -291,7 +301,7 @@ class ApiServer:
                     if cap is None:
                         return self._json(404, {"ok": False, "message": f"能力不存在：{cid}"})
                     if getattr(cap, "source_path", "") == "builtin":
-                        return self._json(400, {"ok": False, "message": "内置适配器不能删除，可在高级模式中停用"})
+                        return self._json(400, {"ok": False, "message": "内置平台不能删除，可在平台详情中关闭参与领取"})
                     removed = rt.registry.remove_user(cid)
                     if removed:
                         rt.runner.board.forget(cid)

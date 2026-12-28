@@ -220,6 +220,53 @@ class TestHttpApi(RuntimeCase):
         self.assertEqual(code, 200)
         self.assertTrue(json.loads(body)["ok"])
 
+    def test_history_uses_event_time_and_searches_all_receipts(self):
+        url = self.base + "/api/ledger/search"
+        self.assertEqual(http_post(url, {})[0], 403)
+        rows = [
+            {"service_id": "recent", "service_name": "Example 100%_CN", "message": "已核验到账",
+             "ts": "2026-01-13 09:15:00", "status": "CLAIMED", "amount_real": 8, "verified": True},
+            {"service_id": "unknown", "status": "CLAIMED", "verified": False, "amount_real": 999,
+             "ts": "2026-01-13 09:14:00"},
+            {"service_id": "other", "action": "status", "status": "READY", "ts": "2026-01-14 09:00:00"},
+        ]
+        rows.extend({"service_id": "old_" + str(i), "message": "登录已失效", "error_code": "AUTH_EXPIRED",
+                     "status": "FAILED", "ts": "2026-01-01 12:00:00"} for i in range(205))
+        self.rt.ledger.import_cloud_rows(rows, trusted=True)
+        before = self.rt.ledger.verify_chain()
+
+        def search(**params):
+            code, body = http_post(url, params, self.auth)
+            self.assertEqual(code, 200, body[:100])
+            return json.loads(body)
+
+        first = search()
+        self.assertEqual((first["page"], first["pages"], first["total"]), (1, 18, 207))
+        self.assertEqual(len(first["rows"]), 12)
+        self.assertEqual(first["rows"][0]["service_id"], "recent")
+        self.assertEqual(first["rows"][2]["service_id"], "old_204")
+        self.assertFalse({"detail", "signature", "prev_hash", "receipt_hash"} & set(first["rows"][0]))
+        self.assertEqual(search(page=999)["rows"][-1]["service_id"], "old_0")
+        self.assertEqual(search(date="2026-01-13", result="credited")["total"], 1)
+        self.assertEqual(search(date="2026-01-13", result="issue")["rows"][0]["service_id"], "unknown")
+        self.assertEqual(search(query="  example 100%_cn ")["total"], 1)
+        self.assertEqual(search(query="%")["total"], 1)
+        self.assertEqual(search(query="失效", result="issue")["total"], 205)
+        self.assertEqual(search(query="auth_expired")["total"], 205)
+        self.assertEqual(search(query="old_0")["total"], 1)
+        self.assertEqual(search(result="duplicate")["total"], 0)
+        self.assertTrue(before["ok"])
+        self.assertEqual(self.rt.ledger.verify_chain(), before)
+
+    def test_history_rejects_invalid_filters_and_page_numbers(self):
+        url = self.base + "/api/ledger/search"
+        for params in ({"date": "2026-02-29"}, {"date": "2026-1-3"}, {"page": False}, {"page": "1"},
+                       {"page": -2}, {"query": 123}, {"query": "x" * 201}, {"result": []}, {"result": "unknown"}):
+            with self.subTest(params=params):
+                code, body = http_post(url, params, self.auth)
+                self.assertEqual(code, 400)
+                self.assertFalse(json.loads(body)["ok"])
+
     def _raw_get(self, path, headers=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.srv.port, timeout=10)
         try:

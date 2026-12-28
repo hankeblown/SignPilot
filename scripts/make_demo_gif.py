@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""从 docs/assets 的界面截图生成 README 顶部演示动图（docs/assets/demo.gif）。
+"""从 docs/assets 的界面截图生成可选演示动图（docs/assets/demo.gif）。
 
 用法：
     python scripts/make_demo_gif.py
@@ -12,10 +12,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, "docs", "assets")
 
 FRAMES = [
-    ("dashboard.png", "① 双击 SignPilot.exe：简单模式 · 3 个核心数字 + 平台列表", 0.0),
-    ("agents.png", "② 扫描本机：自动识别 AI 工具，只读查询今日状态", 0.45),
-    ("dashboard-advanced.png", "③ 一键领取 → 自愈 → 账本哈希链（高级模式）", 0.0),
-    ("settings.png", "④ 设置：定时 / 通知 / AI 配方助手 / 云端账本同步", 0.35),
+    ("dashboard.png", "① 打开今日概览，查看哪些平台需要查询", 0.0),
+    ("agents.png", "② 扫描本机识别客户端，点击「查询已安装平台」再查状态", 0.45),
+    ("daily-board.png", "③ 模拟领取完成，两笔已核验奖励合计 25 分", 0.0),
+    ("dashboard-advanced.png", "④ 在领取记录中点选日期，按平台和结果筛选明细", 0.0),
+    ("settings.png", "⑤ 在设置中分别管理定时领取和刷新提醒", 0.35),
 ]
 
 W, H, BAR = 1000, 720, 54

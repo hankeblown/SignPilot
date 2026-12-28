@@ -239,6 +239,44 @@ class LedgerService:
             rows = conn.execute("SELECT * FROM runs ORDER BY seq DESC LIMIT ?", (limit,)).fetchall()
         return [dict(r) for r in rows]
 
+    def history(self, query="", result="", date="", page=1) -> dict:
+        """Browse claims by event time, independent of receipt/import order."""
+        conditions = {
+            "": "1",
+            "credited": "status='CLAIMED' AND verified=1 AND amount_real>0",
+            "issue": ("status IN ('FAILED','UNVERIFIED') OR "
+                      "(status IN ('CLAIMED','ALREADY','DONE') AND COALESCE(verified,0)=0)"),
+            "duplicate": "status='DUPLICATE'",
+        }
+        if not isinstance(query, str) or len(query) > 200 or not isinstance(result, str) or result not in conditions:
+            raise ValueError("无效的记录筛选条件")
+        if type(page) is not int or page < 1 or page > 10000000:
+            raise ValueError("无效的页码")
+        if not isinstance(date, str) or (date and datetime.date.fromisoformat(date).isoformat() != date):
+            raise ValueError("无效的日期")
+        where = "action='claim' AND (" + conditions[result] + ")"
+        params = []
+        if date:
+            where += " AND date=?"
+            params.append(date)
+        if query.strip():
+            fields = ("service_name", "service_id", "message", "error_code")
+            where += " AND (" + " OR ".join("instr(lower(" + f + "),lower(?))>0" for f in fields) + ")"
+            params.extend([query.strip()] * len(fields))
+        size = 12
+        with self.storage.connect() as conn:
+            # Count and select from the same snapshot while a tray run finishes.
+            conn.execute("BEGIN")
+            total = conn.execute("SELECT COUNT(*) FROM runs WHERE " + where, params).fetchone()[0]
+            pages = max(1, (total + size - 1) // size)
+            page = min(page, pages)
+            rows = conn.execute(
+                "SELECT ts, date, service_id, service_name, status, verified, amount_real, amount_estimated, "
+                "message, error_code, runner, duration_ms FROM runs WHERE " + where +
+                " ORDER BY ts DESC, seq DESC LIMIT ? OFFSET ?", [*params, size, (page - 1) * size]
+            ).fetchall()
+        return {"total": total, "page": page, "pages": pages, "rows": [dict(r) for r in rows]}
+
     def last_by_service(self) -> dict:
         with self.storage.connect() as conn:
             ids = [r[0] for r in conn.execute("SELECT DISTINCT service_id FROM runs")]

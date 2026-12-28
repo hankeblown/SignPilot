@@ -8,389 +8,442 @@
   <link rel="icon" href="/favicon.ico" type="image/vnd.microsoft.icon" />
   <link rel="stylesheet" href="/style.css" />
 </head>
-<body data-mode="simple">
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <defs>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm11 0h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zm11 0h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z"/></symbol>
+      <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.5 7.3M3 5v6h6m3-4v5l3 2"/></symbol>
+      <symbol id="i-code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><path d="m9 4 .8-2h4.4l.8 2 2.4 1.4 2.2-.2 2.2 3.7-1.4 1.9v2.4l1.4 1.9-2.2 3.7-2.2-.2L15 20l-.8 2H9.8L9 20l-2.4-1.4-2.2.2-2.2-3.7 1.4-1.9v-2.4L2.2 8.9l2.2-3.7 2.2.2ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Z"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 13.1A9 9 0 1 1 10.9 3 7.1 7.1 0 0 0 21 13.1z"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><path d="M16.5 12a4.5 4.5 0 1 1-9 0 4.5 4.5 0 1 1 9 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+      <symbol id="i-calendar" viewBox="0 0 24 24"><path d="M7 3v4m10-4v4M3 10h18M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2zm2 9h1m4 0h1m3 0h1m-10 3.5h1m4 0h1"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 10a8.2 8.2 0 0 0-14-4L3 9m0-6v6h6m-5 5a8.2 8.2 0 0 0 14 4l3-3m0 6v-6h-6"/></symbol>
+      <symbol id="i-gift" viewBox="0 0 24 24"><path d="M3 9h18v4H3zm2 4v8h14v-8M12 9v12m0-12C2 9 4 1.5 8 3c3 1 4 6 4 6Zm0 0c10 0 8-7.5 4-6-3 1-4 6-4 6Z"/></symbol>
+      <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+      <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M3 12h18"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2"/></symbol>
+      <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18.5 10c0-4-2.5-7-6.5-7s-6.5 3-6.5 7c0 5-2.5 5-2.5 7h18c0-2-2.5-2-2.5-7ZM10 20q2 2 4 0"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><path d="M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0Zm-2 5L21 21"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM8.5 12l2.5 2.5 4.5-5"/></symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20v-6m5 6V8m5 12V4m5 16v-9"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><path d="M10 8h9q2 0 2 2v9q0 2-2 2h-9q-2 0-2-2v-9q0-2 2-2ZM16 5q0-2-2-2H5Q3 3 3 5v9q0 2 2 2"/></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><path d="M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2Zm2 5 3 3-3 3m6 0h4"/></symbol>
+      <symbol id="i-help" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM9 9a3 3 0 1 1 4 3l-1 1v1m0 3h.01"/></symbol>
+      <symbol id="i-empty" viewBox="0 0 24 24"><path d="M3 13l4-9h10l4 9v6q0 1-1 1H4q-1 0-1-1v-6zm0 0h5l2 3h4l2-3h5"/></symbol>
+      <symbol id="i-coin" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7l4 5-4 5-4-5z"/></symbol>
+      <symbol id="i-flame" viewBox="0 0 24 24"><path d="M13 2c0 5-7 6-5 11-2 0-3-3-3-3-4 9 5 14 11 10 6-4 4-12-3-18z"/></symbol>
+      <symbol id="i-target" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-5 0a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"/></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a4 4 0 0 0 6 .5l4-4a4 4 0 0 0-5.5-5.8l-2 2M14 11a4 4 0 0 0-6-.5l-4 4a4 4 0 0 0 5.5 5.8l2-2"/></symbol>
+    </defs>
+  </svg>
   <header class="topbar">
-    <div class="brand">
-      <svg class="logo" viewBox="0 0 36 36" aria-hidden="true" fill="currentColor">
-        <path d="M2.8 17.6 31.1 4.3c1.2-.6 2.3.6 1.8 1.8L21.2 32.2c-.5 1.2-2.2 1.2-2.7 0L14.6 22l10.6-10.6-13.5 9.1-8.7-.6c-1.2-.1-1.5-1.8-.2-2.3Z"/>
-        <path d="m4 27 6-3.9M8 31l4-4.2" stroke="currentColor" stroke-linecap="round" stroke-width="2.4"/>
-      </svg>
-      <span class="brand-name">SignPilot</span>
-      <span class="demo-label" id="demoNotice" title="独立模拟环境，不计入正式账本" hidden>演示</span>
-    </div>
-    <div class="topbar-actions">
-      <div class="segmented" role="group" aria-label="界面模式">
-        <button class="seg-btn" id="modeSimple" aria-pressed="true">简洁</button>
-        <button class="seg-btn" id="modeAdvanced" aria-pressed="false">高级</button>
-      </div>
-      <button class="icon-btn" id="btnSettings" title="设置" aria-label="设置">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M10 3a2 2 0 0 1 4 0c.35 1.6 2 2.3 3.35 1.5a2 2 0 0 1 2.8 2.8c-.9 1.5-.1 3.1 1.45 3.5a2 2 0 0 1 0 3.8c-1.55.35-2.25 2-1.45 3.35a2 2 0 0 1-2.8 2.8C16 20 14.3 20.65 14 22a2 2 0 0 1-4 0c-.3-1.35-2-2-3.35-1.25a2 2 0 0 1-2.8-2.8c.8-1.35.1-3-1.45-3.35a2 2 0 0 1 0-3.8c1.55-.4 2.35-2 1.45-3.5a2 2 0 0 1 2.8-2.8C8 5.3 9.65 4.6 10 3Z" transform="translate(1.2 .6) scale(.9)"/>
-          <circle cx="12" cy="12" r="3.4"/>
+    <div class="wrap topbar-inner">
+      <div class="brand">
+        <svg class="logo" viewBox="0 0 36 36" aria-hidden="true">
+          <path fill="currentColor" d="M31.2 2.9a1.9 1.9 0 0 1 2.4 2.3L26 31a1.9 1.9 0 0 1-3.1.9l-8-7.6 13.4-16-17.1 13.4-8-5.2a1.8 1.8 0 0 1 .3-3.2Z"/>
+          <path fill="currentColor" d="M11.2 24.5v5.7a1.2 1.2 0 0 0 2.1.8l3.2-3.2-3.9-3.7a.83.83 0 0 0-1.4.4Z"/>
         </svg>
-      </button>
+        <span>SignPilot</span>
+        <span class="demo-label" id="demoNotice" title="独立模拟环境，不计入正式账本" hidden>演示</span>
+      </div>
+      <nav class="pages" aria-label="主要功能">
+        <button data-page="today" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg>今日概览</button>
+        <button data-page="records"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg>领取记录</button>
+        <button data-page="tools"><svg class="ico" aria-hidden="true"><use href="#i-code"/></svg>开发工具</button>
+      </nav>
+      <div class="topbar-actions">
+        <button class="icon-btn" id="btnGuide" title="使用指南" aria-label="使用指南"><svg class="ico" aria-hidden="true"><use href="#i-help"/></svg></button>
+        <button class="icon-btn" id="btnTheme" title="切换到深色主题" aria-label="切换到深色主题"><svg class="ico moon" aria-hidden="true"><use href="#i-moon"/></svg><svg class="ico sun" aria-hidden="true"><use href="#i-sun"/></svg></button>
+        <button class="icon-btn" id="btnSettings" title="设置" aria-label="设置"><svg class="ico" aria-hidden="true"><use href="#i-settings"/></svg></button>
+      </div>
     </div>
   </header>
-
   <main class="wrap">
-    <div class="notice" id="connectionNotice" role="alert" hidden></div>
+    <div class="notice" id="connectionNotice" role="alert" hidden>
+      <span id="connectionText"></span><button class="btn btn-sm" id="reconnect">重新连接</button>
+    </div>
     <div class="notice approval-note" id="approvalNote" hidden>
       <span id="pendingText"></span>
       <button class="btn btn-sm" id="resumeApproval">继续授权</button>
     </div>
-    <section class="overview" aria-label="今日概览">
-      <div class="overview-main">
-        <div class="progress-ring" id="progressRing" role="progressbar" aria-label="今日已完成" aria-valuemin="0">
-          <span id="progressCount">—</span>
-        </div>
-        <div class="overview-title">
+    <div id="todayPage" class="page">
+      <section class="overview" aria-label="今日概览">
+        <div class="hero-copy">
+          <div class="date-line"><svg class="ico" aria-hidden="true"><use href="#i-calendar"/></svg><time id="localDate"></time></div>
           <h1 id="todayTitle" aria-live="polite">今日领取</h1>
-          <div id="todayNote" class="today-note" hidden></div>
-          <div class="overview-meta">
-            <time id="localDate"></time>
-            <button id="scheduleLink" title="定时按电脑本地时间运行，点击设置">
-              <svg width="15" height="15" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-              <span id="scheduleText">定时设置</span>
-            </button>
+          <div class="progress-note">
+            <progress id="dailyProgress" aria-label="今日平台完成进度" value="0" max="1" hidden></progress>
+            <p id="todayNote">正在读取本机数据…</p>
+          </div>
+          <div class="overview-actions">
+            <button class="btn btn-primary" id="btnClaimAll" hidden disabled><svg class="ico" aria-hidden="true"><use href="#i-gift"/></svg><span id="claimLabel">领取积分</span></button>
+            <button class="btn btn-primary" id="btnCheck" disabled><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg><span id="checkLabel">查询状态</span></button>
+            <button class="btn btn-primary" id="btnNext" hidden><span id="nextLabel"></span><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></button>
           </div>
         </div>
-      </div>
-      <div class="overview-actions">
-        <button class="btn" id="btnCheck" disabled>
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 7M20 4v7h-7"/></svg>
-          <span>刷新状态</span>
-        </button>
-        <button class="btn btn-primary" id="btnClaimAll" disabled>
-          <span id="claimLabel">领取待办</span>
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
-        </button>
-      </div>
-    </section>
-    <section class="summary advanced-only">
-      <div class="summary-main">
-        <div class="summary-label">今日到账数值合计</div>
-        <div class="summary-value" id="todayReal">+0</div>
-        <div class="summary-sub" id="todaySub">只统计已核验的到账</div>
-      </div>
-      <div class="summary-item">
-        <div class="summary-label">累计到账</div>
-        <div class="summary-num" id="totalReal">+0</div>
-      </div>
-      <div class="summary-item">
-        <div class="summary-label">连续天数</div>
-        <div class="summary-num" id="streak">0 天</div>
-      </div>
-      <div class="summary-item advanced-only">
-        <div class="summary-label">成功率</div>
-        <div class="summary-num" id="rate">—</div>
-      </div>
-      <div class="summary-item advanced-only">
-        <div class="summary-label">估算额度</div>
-        <div class="summary-num" id="estimated">0</div>
-      </div>
-    </section>
+      </section>
 
-    <section class="platform-card" aria-label="额度看板">
-      <div class="board-tools">
-        <div id="filters" aria-label="筛选平台" role="group">
-          <button data-filter="active" aria-pressed="true">已启用</button>
-          <button data-filter="todo" aria-pressed="false">待处理</button>
-          <button data-filter="held" aria-pressed="false" hidden>待跟进</button>
-          <button data-filter="done" aria-pressed="false">已完成</button>
-          <button data-filter="off" aria-pressed="false">已停用</button>
-        </div>
-        <div class="platform-tools">
-          <button class="text-action" id="btnScanAgents" title="扫描本机" aria-label="扫描本机">
-            <svg viewBox="0 0 24 24" fill="none" width="17" height="17" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M4 12h16"/></svg>
-            <span>扫描本机</span>
-          </button>
-          <button class="text-action" id="btnAdd" title="添加平台" aria-label="添加平台">
-            <svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
-            <span>添加平台</span>
-          </button>
-        </div>
+      <div class="dashboard">
+        <section class="card platforms" aria-label="我的平台">
+          <div class="card-head">
+            <h2>我的平台<span class="count" id="platformCount"></span></h2>
+            <div class="platform-tools">
+              <button class="text-action" id="btnScanAgents" title="扫描本机" aria-label="扫描本机" disabled><svg class="ico" aria-hidden="true"><use href="#i-scan"/></svg><span>扫描本机</span></button>
+              <button class="btn btn-sm" id="btnAdd" title="添加平台" aria-label="添加平台" disabled><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg><span>添加平台</span></button>
+            </div>
+          </div>
+          <div class="filters" id="filters" aria-label="筛选平台" role="group">
+            <button data-filter="active" aria-pressed="true">已启用</button>
+            <button data-filter="todo" aria-pressed="false">待处理</button>
+            <button data-filter="held" aria-pressed="false" hidden>需关注</button>
+            <button data-filter="done" aria-pressed="false">已完成</button>
+            <button data-filter="off" aria-pressed="false">已停用</button>
+          </div>
+          <div id="serviceList" class="service-list"></div>
+          <span class="sr-only" id="svcCount" aria-live="polite"></span>
+        </section>
+        <aside class="sidebar">
+          <section class="card trend" aria-label="到账趋势">
+            <div class="card-head">
+              <h2>到账趋势</h2>
+              <div class="range" role="group" aria-label="统计范围" id="range">
+                <button data-days="7" aria-pressed="true">7 天</button>
+                <button data-days="14" aria-pressed="false">14 天</button>
+              </div>
+            </div>
+            <div class="trend-stats">
+              <div><span>今日到账</span><strong id="todayReal">—</strong></div>
+              <div><span id="periodLabel">近 7 天合计</span><strong id="periodReal">—</strong></div>
+            </div>
+            <div id="trendBars" class="bars"></div>
+            <div class="trend-foot">
+              <span id="trendHint">仅统计已核验到账</span>
+              <button class="link-btn" id="allRecords">查看记录<svg class="ico" aria-hidden="true"><use href="#i-next"/></svg></button>
+            </div>
+          </section>
+          <section class="card shortcuts" aria-label="定时和提醒">
+            <button id="scheduleLink">
+              <span class="tile"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg></span>定时领取<span class="muted" id="scheduleText"></span><svg class="ico" aria-hidden="true"><use href="#i-next"/></svg>
+            </button>
+            <button id="reminderLink" hidden>
+              <span class="tile bell"><svg class="ico" aria-hidden="true"><use href="#i-bell"/></svg></span>刷新提醒<span class="muted" id="reminderText"></span><svg class="ico" aria-hidden="true"><use href="#i-next"/></svg>
+            </button>
+          </section>
+        </aside>
       </div>
-      <div id="serviceList" class="service-list"></div>
-      <span class="sr-only" id="svcCount" aria-live="polite"></span>
-    </section>
-
-    <section class="records" aria-label="最近记录">
-      <button class="fold simple-only" id="toggleRecent" aria-expanded="false" aria-controls="recentSimple">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2-5.7L3 9M3 4v5h5m4-2v5l3 2"/></svg>
-        最近记录<span id="recentCount"></span>
-        <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-      </button>
-      <div id="recentSimple" class="recent-list simple-only" hidden></div>
-      <div class="card-head advanced-only">
-        <div><h2>领取记录</h2><p class="card-desc">只读查询不写入账本。不同平台的数值合计仅供参考。</p></div>
-        <span class="muted" id="ledgerCount"></span>
+    </div>
+    <div id="recordsPage" class="page" hidden>
+      <div class="page-title"><h1>领取记录</h1><p>以下合计只包含已核验的到账，跨平台数值仅供参考。</p></div>
+      <section class="card metrics" aria-label="领取统计">
+        <div><span class="tile"><svg class="ico" aria-hidden="true"><use href="#i-coin"/></svg></span><div>累计到账<strong id="totalReal">—</strong></div></div>
+        <div><span class="tile ocean"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg></span><div>近 30 天到账<strong id="monthReal">—</strong></div></div>
+        <div><span class="tile bell"><svg class="ico" aria-hidden="true"><use href="#i-flame"/></svg></span><div>连续领取<strong id="streak">—</strong></div></div>
+        <div><span class="tile lilac"><svg class="ico" aria-hidden="true"><use href="#i-target"/></svg></span><div>近 30 天成功率<strong id="rate">—</strong></div></div>
+      </section>
+      <div class="insights">
+        <section class="card">
+          <div class="card-head"><h2>近 14 天到账</h2><span class="muted">按日统计</span></div>
+          <div id="dailyBars" class="bars"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>领取日历</h2><span class="muted" id="heatMeta"></span></div>
+          <div id="heatmap" class="heatmap"></div>
+          <div class="heat-legend">已领取平台数 <span>少</span><i></i><i class="lv1"></i><i class="lv2"></i><i class="lv3"></i>多</div>
+        </section>
       </div>
-      <div class="table-wrap advanced-only">
-        <table class="ledger">
-          <thead>
-            <tr><th>时间</th><th>平台</th><th>状态</th><th class="num">真实</th><th class="num">估算</th><th>说明</th></tr>
-          </thead>
-          <tbody id="ledgerBody"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <div class="advanced-grid advanced-only">
-      <section class="card">
-        <div class="card-head"><h2>14 周捕获热力图</h2><span class="muted" id="heatMeta"></span></div>
-        <div id="heatmap" class="heatmap"></div>
-      </section>
-      <section class="card">
-        <div class="card-head"><h2>价值报告</h2><span class="muted" id="valueMeta">近 14 天真实到账</span></div>
-        <div id="dailyBars" class="bars"></div>
-      </section>
-      <section class="card">
-        <div class="card-head"><h2>授权与审计</h2><span class="muted" id="consentCount"></span></div>
-        <div id="consentList" class="consent-list"></div>
-        <div class="divider"></div>
-        <div id="auditList" class="audit-list"></div>
-      </section>
-      <section class="card">
-        <div class="card-head"><h2>开发者入口</h2><span class="muted">MCP · CLI</span></div>
-        <div class="dev-block">
-          <div class="dev-label">MCP 配置（Claude / Trae / Cursor）</div>
-          <pre class="code" id="mcpSnippet"></pre>
-          <button class="btn btn-sm" id="btnCopyMcp">复制 MCP 配置</button>
+      <section class="card ledger-card" aria-label="领取明细">
+        <div class="card-head">
+          <h2>领取明细</h2><span class="muted" id="ledgerCount" role="status"></span>
         </div>
-        <div class="dev-block">
-          <div class="dev-label">常用命令</div>
-          <pre class="code" id="cliSnippet"></pre>
-          <button class="btn btn-sm" id="btnCopyCli">复制命令</button>
+        <div class="record-tools">
+          <label class="search"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg><input class="input" id="recordSearch" type="search" maxlength="200" placeholder="搜索平台或说明" aria-label="搜索平台或说明"></label>
+          <select class="input" id="recordResult" aria-label="筛选结果">
+            <option value="">全部结果</option><option value="credited">已到账</option>
+            <option value="issue">失败或未核验</option><option value="duplicate">重复记录</option>
+          </select>
+          <input class="input" type="date" id="recordDate" aria-label="按日期筛选">
+          <button class="link-btn" id="resetRecords">重置</button>
         </div>
-        <div class="dev-meta" id="devMeta"></div>
+        <div id="ledgerBody"></div>
+        <div class="pager">
+          <span class="muted">只读查询不写入账本</span>
+          <div id="recordPager" hidden>
+            <button class="btn btn-sm" id="prevRecords">上一页</button>
+            <span class="muted" id="pageInfo"></span>
+            <button class="btn btn-sm" id="nextRecords">下一页</button>
+          </div>
+        </div>
       </section>
+      <details class="card estimates">
+        <summary>估算与换算<svg class="ico" aria-hidden="true"><use href="#i-down"/></svg></summary>
+        <p id="valueMeta"></p>
+        <button class="link-btn" id="valueSettings">设置换算比例<svg class="ico" aria-hidden="true"><use href="#i-next"/></svg></button>
+      </details>
     </div>
 
-    <section class="card advanced-only">
-      <div class="card-head">
-        <div>
-          <h2>运行日志</h2>
-          <p class="card-desc">所有日志与错误详情都经过脱敏；密钥不会出现在这里。</p>
+    <div id="toolsPage" class="page" hidden>
+      <div class="page-title"><h1>开发工具</h1><p>连接编程助手，管理已授权的平台，查看本机运行情况。</p></div>
+      <div class="developer">
+        <div class="card side-menu" role="group" aria-label="开发工具分类">
+          <button data-tool="connect" aria-pressed="true"><svg class="ico" aria-hidden="true"><use href="#i-link"/></svg>接入与命令</button>
+          <button data-tool="access" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>授权与审计</button>
+          <button data-tool="logs" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-terminal"/></svg>运行日志</button>
         </div>
-        <button class="link-btn" id="btnClearLogs">清空显示</button>
+        <div class="tool-panel" id="connectTool">
+          <section class="card">
+            <div class="card-head">
+              <h2>MCP 配置</h2>
+              <button class="btn btn-sm" id="btnCopyMcp"><svg class="ico" aria-hidden="true"><use href="#i-copy"/></svg>复制配置</button>
+            </div>
+            <p class="card-desc">已安装 SignPilot 命令行工具后，将配置合并到编程助手的 MCP 设置中。</p>
+            <pre class="code" id="mcpSnippet"></pre>
+            <div class="dev-meta" id="devMeta"></div>
+          </section>
+          <section class="card">
+            <div class="card-head"><h2>常用命令</h2></div>
+            <div class="cmd-list" id="cliSnippet"></div>
+          </section>
+        </div>
+        <div class="tool-panel" id="accessTool" hidden>
+          <section class="card">
+            <div class="card-head"><h2>平台授权</h2><span class="muted" id="consentCount"></span></div>
+            <p class="card-desc">撤销后，下次需要授权时会再次要求你确认。</p>
+            <div id="consentList" class="consent-list"></div>
+          </section>
+          <section class="card">
+            <div class="card-head"><h2>操作审计</h2><span class="muted">最近 30 条</span></div>
+            <div id="auditList" class="audit-list"></div>
+          </section>
+        </div>
+        <div class="tool-panel" id="logsTool" hidden>
+          <section class="card">
+            <div class="card-head">
+              <h2>运行日志</h2><button class="link-btn" id="btnClearLogs">清空显示</button>
+            </div>
+            <div class="record-tools">
+              <label class="search"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg><input class="input" type="search" id="logFilter" aria-label="查找日志" placeholder="查找日志"></label>
+              <label class="check-row"><input type="checkbox" id="errorsOnly">只看错误</label>
+            </div>
+            <div id="logBox" class="log-box" tabindex="0" aria-label="日志输出"></div>
+            <div class="dev-meta" id="healInfo"></div>
+          </section>
+        </div>
       </div>
-      <div id="logBox" class="log-box"></div>
-    </section>
-
+    </div>
     <footer class="footer">
-      <div class="footer-left">
+      <div>
         <a id="aboutVer" href="https://github.com/hankeblown/SignPilot/releases" target="_blank" rel="noopener noreferrer">SignPilot</a>
         <span id="demoFoot" hidden>模拟数据不计入正式账本</span>
       </div>
-      <div class="footer-actions">
+      <span class="footer-actions">
+        <span class="local-note"><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>数据保存在本机</span>
         <button class="link-btn" id="btnDemo">试用演示</button>
-        <button class="link-btn" id="btnGuide">使用指南</button>
-      </div>
+      </span>
     </footer>
   </main>
 
-  <!-- 通用弹窗：授权确认 / 填入密钥 / 自愈 / 查看 YAML -->
-  <div class="modal" id="modal" aria-hidden="true">
-    <div class="modal-card" role="dialog" aria-modal="true">
+  <dialog class="modal" id="modal" aria-labelledby="modalTitle">
+    <div class="modal-card ">
       <div class="modal-head">
-        <h3 id="modalTitle">授权确认</h3>
-        <button class="icon-btn sm" id="modalClose" aria-label="关闭">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
-        </button>
+        <h2 id="modalTitle">授权确认</h2>
+        <button class="icon-btn" id="modalClose" aria-label="关闭"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
       <p class="modal-desc" id="modalDesc"></p>
       <div id="modalBody" class="modal-body"></div>
-      <div class="modal-actions">
-        <button class="btn" id="modalCancel">取消</button>
-        <button class="btn btn-primary" id="modalOk">确认</button>
-      </div>
+      <div class="modal-actions"><button class="btn" id="modalCancel">取消</button><button class="btn btn-primary" id="modalOk">确认</button></div>
     </div>
-  </div>
+  </dialog>
 
-  <!-- 扫描本机 AI 工具 -->
-  <div class="modal" id="agentModal" aria-hidden="true">
-    <div class="modal-card wide" role="dialog" aria-modal="true">
+  <dialog class="modal" id="agentModal" aria-labelledby="agentModalTitle">
+    <div class="modal-card wide">
       <div class="modal-head">
-        <h3>扫描本机 AI 工具</h3>
-        <button class="icon-btn sm" id="agentModalClose" aria-label="关闭">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
-        </button>
+        <h2 id="agentModalTitle">扫描本机</h2>
+        <button class="icon-btn" id="agentModalClose" aria-label="关闭"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
-      <p class="modal-desc">先在本机识别 AI 客户端与扩展。点击「查询已安装平台」才会向对应平台查询状态。扫描和查询都不会领取积分。</p>
+      <p class="modal-desc">仅识别本机的客户端和扩展。点击「查询已安装平台」才会联系平台，查询不会领取积分。</p>
       <div class="modal-body">
-        <div class="inline-msg" id="agentMsg"></div>
+        <div class="inline-msg" role="status" id="agentMsg"></div>
         <div id="agentList" class="agent-list"></div>
       </div>
-      <div class="modal-actions">
-        <button class="btn" id="agentRescan">重新扫描</button>
-        <button class="btn" id="agentQuery" hidden>查询已安装平台</button>
-        <button class="btn btn-primary" id="agentModalOk">完成</button>
-      </div>
+      <div class="modal-actions"><button class="btn" id="agentRescan">重新扫描</button><button class="btn" id="agentQuery" hidden>查询已安装平台</button><button class="btn btn-primary" id="agentModalOk">完成</button></div>
     </div>
-  </div>
+  </dialog>
 
-  <!-- 添加平台 -->
-  <div class="modal" id="addModal" aria-hidden="true">
-    <div class="modal-card wide" role="dialog" aria-modal="true">
+  <dialog class="modal" id="addModal" aria-labelledby="addModalTitle">
+    <div class="modal-card wide">
       <div class="modal-head">
-        <h3>添加平台</h3>
-        <button class="icon-btn sm" id="addModalClose" aria-label="关闭">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
-        </button>
+        <h2 id="addModalTitle">添加平台</h2>
+        <button class="icon-btn" id="addModalClose" aria-label="关闭"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
-      <p class="modal-desc">粘贴网址自动发现签到接口，生成的配置会先经过校验，再由你确认保存。</p>
+      <div class="tabs" role="group" aria-label="添加方式">
+        <button data-method="url" aria-pressed="true">网站地址</button>
+        <button data-method="curl" aria-pressed="false">导入 cURL</button>
+        <button data-method="ai" aria-pressed="false">AI 助手</button>
+      </div>
       <div class="modal-body">
-        <div class="form-section">
-          <div class="section-title">粘贴网址</div>
-          <div class="form-row">
-            <input class="input" id="urlInput" placeholder="https://example.com（先在该网站登录）" />
-            <input class="input" id="urlName" placeholder="平台名称（可选）" />
-          </div>
+        <section id="urlMethod" class="form-section">
+          <p class="hint">输入签到网站的地址。检测完成后，选择要保存的接口。</p>
+          <label class="field">网站地址<input class="input" id="urlInput" type="url" placeholder="https://example.com" autocomplete="off"></label>
+          <label class="field">平台名称（可选）<input class="input" id="urlName" placeholder="方便你识别的名称"></label>
           <div class="form-row">
             <button class="btn btn-primary" id="btnUrlDetect">直接检测</button>
-            <button class="btn" id="btnLoginCapture">弹登录小窗口</button>
-            <button class="btn btn-ghost" id="btnLoginCancel" style="display:none;">关闭登录小窗口</button>
+            <button class="btn" id="btnLoginCapture">登录后检测</button>
+            <button class="btn" id="btnLoginCancel" hidden>关闭登录窗口</button>
           </div>
-          <div class="inline-msg" id="urlMsg"></div>
+          <div class="inline-msg" role="status" id="urlMsg"></div>
           <div id="urlOptions" class="cand-list"></div>
-        </div>
-        <div class="divider advanced-only"></div>
-        <div class="form-section advanced-only">
-          <div class="section-title">粘贴 cURL（精准兜底，密钥自动进保险箱）</div>
-          <textarea class="input mono" id="curlInput" rows="3" placeholder="curl 'https://api.example.com/sign' -H 'Cookie: ...' ..."></textarea>
+        </section>
+        <section id="curlMethod" class="form-section" hidden>
+          <p class="hint">从浏览器开发者工具复制你自己的签到请求。导入时会将提取的密钥保存在本机保险箱。</p>
+          <label class="field">cURL 命令<textarea class="input mono" id="curlInput" rows="4" placeholder="curl 'https://example.com/sign' …" spellcheck="false"></textarea></label>
           <div class="form-row">
-            <input class="input" id="curlId" placeholder="能力 ID（可选，如 my_site）" />
-            <input class="input" id="curlName" placeholder="平台名称（可选）" />
-            <button class="btn btn-primary" id="btnImportCurl">导入并保存</button>
+            <input class="input" id="curlId" aria-label="能力 ID" placeholder="能力 ID（可选）">
+            <input class="input" id="curlName" aria-label="平台名称" placeholder="平台名称（可选）">
           </div>
-          <div class="inline-msg" id="curlMsg"></div>
-        </div>
-        <div class="divider advanced-only"></div>
-        <div class="form-section advanced-only">
-          <div class="section-title">AI 配方助手（可选，接入 OpenAI 兼容接口）</div>
-          <textarea class="input mono" id="aiInput" rows="2" placeholder="粘贴 cURL，或一句话描述：帮我生成某网站每日签到的能力配置…"></textarea>
+          <button class="btn btn-primary" id="btnImportCurl">导入并保存</button>
+          <div class="inline-msg" role="status" id="curlMsg"></div>
+        </section>
+        <section id="aiMethod" class="form-section" hidden>
+          <p class="hint">生成草稿后请核对保存。使用外部模型时，请勿在描述中包含密码、密钥或个人信息。</p>
+          <label class="field">签到需求或 cURL<textarea class="input mono" id="aiInput" rows="4" placeholder="描述希望添加的网站和签到步骤" spellcheck="false"></textarea></label>
           <div class="form-row">
-            <input class="input" id="aiId" placeholder="能力 ID（可选）" />
-            <input class="input" id="aiName" placeholder="平台名称（可选）" />
-            <button class="btn" id="btnAiBuild">AI 生成配方</button>
+            <input class="input" id="aiId" aria-label="能力 ID" placeholder="能力 ID（可选）">
+            <input class="input" id="aiName" aria-label="平台名称" placeholder="平台名称（可选）">
           </div>
-          <div class="inline-msg" id="aiMsg"></div>
+          <button class="btn btn-primary" id="btnAiBuild">生成配方</button>
+          <div class="inline-msg" role="status" id="aiMsg"></div>
           <div id="aiResult"></div>
-        </div>
+        </section>
       </div>
-    </div>
-  </div>
 
-  <!-- 设置 -->
-  <div class="modal" id="settingsModal" aria-hidden="true">
-    <div class="modal-card wide" role="dialog" aria-modal="true">
+    </div>
+  </dialog>
+
+  <dialog class="modal" id="settingsModal" aria-labelledby="settingsModalTitle">
+    <div class="modal-card wide">
       <div class="modal-head">
-        <h3>设置</h3>
-        <button class="icon-btn sm" id="settingsModalClose" aria-label="关闭">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
-        </button>
+        <h2 id="settingsModalTitle">设置</h2>
+        <button class="icon-btn" id="settingsModalClose" aria-label="关闭"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
-      <p class="modal-desc">定时、通知与系统选项。设置保存在本机，推送地址保存在加密保险箱。</p>
+      <div class="tabs" role="group" aria-label="设置分类">
+        <button data-settings="general" aria-pressed="true">通用</button>
+        <button data-settings="schedule" aria-pressed="false">定时</button>
+        <button data-settings="notify" aria-pressed="false">通知</button>
+        <button data-settings="advanced" aria-pressed="false">高级</button>
+        <button data-settings="sync" aria-pressed="false">数据</button>
+      </div>
       <div class="modal-body">
-        <div class="form-section">
-          <div class="section-title">后台定时</div>
-          <label class="check-row"><input type="checkbox" id="setSchedEnabled" /> 开启定时自动领取（关闭窗口也会在托盘继续运行）</label>
-          <div class="form-row">
-            <input class="input" id="setSchedTimes" placeholder="多个时间用逗号分隔，如 08:30, 12:00, 20:00" />
-            <label class="check-row inline"><input type="checkbox" id="setCatchup" /> 错过时间后补跑最近一次</label>
-          </div>
-          <div class="hint" id="setSchedNext"></div>
-          <label class="check-row" id="reminderRow" hidden><input type="checkbox" id="setRefreshReminders" /> 平台到达刷新时间时提醒我</label>
-          <div class="hint" id="reminderHint" hidden>仅在桌面托盘运行时通知，不会发起查询或领取。</div>
-        </div>
-        <div class="form-section">
-          <div class="section-title">通知</div>
-          <div class="form-row">
-            <select class="input" id="setNotifyMode">
-              <option value="on_fail">只在有失败时提醒（默认）</option>
-              <option value="on_new">只有真领到新积分才提醒</option>
-              <option value="always">每次都汇报</option>
-              <option value="off">完全静默</option>
-            </select>
-            <select class="input" id="setNotifyType">
-              <option value="custom">自动识别推送类型</option>
-              <option value="bark">Bark</option>
-              <option value="serverchan">Server 酱</option>
-              <option value="wecom">企业微信机器人</option>
-              <option value="feishu">飞书机器人</option>
-            </select>
-          </div>
-          <div class="form-row">
-            <input class="input" id="setWebhook" type="password" placeholder="手机推送 Webhook 地址（留空表示不修改）" autocomplete="off" />
-          </div>
-        </div>
-        <div class="form-section">
-          <div class="section-title">系统</div>
-          <label class="check-row"><input type="checkbox" id="setAutostart" /> 开机自动启动（后台托盘模式，静默不弹窗）</label>
-          <label class="check-row advanced-only"><input type="checkbox" id="setAllowCode" /> 允许本地 command / python 能力（高风险，默认关闭）</label>
-          <label class="check-row advanced-only"><input type="checkbox" id="setAutoExit" /> 领完后自动退出（桌面模式，全部成功时倒计时退出）</label>
-          <div class="form-row">
+        <section id="generalSettings" class="form-section">
+          <label class="setting-row">界面主题
             <select class="input" id="setTheme" aria-label="界面主题">
-              <option value="light">浅色主题</option>
-              <option value="dark">深色主题</option>
+              <option value="light">浅色</option><option value="dark">深色</option>
             </select>
-          </div>
-          <div class="form-row advanced-only">
-            <button class="btn" id="btnSecurityDemo">运行安全演示（越权 / 外发 / 明文 / command / SSRF）</button>
-            <button class="btn" id="btnClearLoginProfile">清理登录小窗口保存的登录态</button>
-          </div>
-        </div>
-        <div class="form-section advanced-only">
-          <div class="section-title">价值换算</div>
-          <div class="form-row">
-            <input class="input" id="setPointsPerYuan" type="number" min="1" step="1" placeholder="多少积分 ≈ ¥1（默认 100）" />
-            <input class="input" id="setMonthlyCost" type="number" min="0" step="1" placeholder="每月订阅成本（元，可选，用于算回本率）" />
-          </div>
-        </div>
-        <div class="form-section advanced-only">
-          <div class="section-title">AI 配方助手</div>
-          <div class="form-row">
-            <input class="input" id="setAiBaseUrl" placeholder="https://api.openai.com/v1" />
-            <input class="input" id="setAiModel" placeholder="模型名，如 gpt-4o-mini" />
-          </div>
-          <div class="form-row">
-            <input class="input" id="setAiKey" type="password" placeholder="API Key（留空表示不修改，存进加密保险箱 ai.key）" autocomplete="off" />
-          </div>
-        </div>
-        <div class="form-section advanced-only">
-          <div class="section-title">云端与导出</div>
-          <div class="form-row">
-            <button class="btn" id="btnCloudPrepare">生成云端配置包（zip）</button>
-            <button class="btn" id="btnExport">导出能力包（json）</button>
-          </div>
-          <div class="form-row">
-            <input class="input" id="setCloudLedgerUrl" placeholder="云端账本地址（GitHub Raw URL 或本地路径，用于自动同步）" />
-            <button class="btn" id="btnPullLedger">拉取并合并</button>
-          </div>
-          <div class="form-row">
-            <input class="input" id="setCloudLedgerPath" placeholder="云端账本 JSON 路径，如 cloud-ledger/latest.json" />
-            <button class="btn" id="btnImportLedger">导入本地文件</button>
-          </div>
-          <div class="hint" id="setExportMsg"></div>
-        </div>
-        <div class="form-section">
+          </label>
+          <label class="setting-row">开机自动启动<input class="switch" type="checkbox" id="setAutostart"></label>
+          <label class="setting-row" id="exitRow">全部领取成功后自动退出<input class="switch" type="checkbox" id="setAutoExit"></label>
           <div class="version-row">
-            <span id="currentVersion" class="section-title"></span>
+            <span id="currentVersion"></span>
             <button class="btn btn-sm" id="btnCheckUpdates">检查更新</button>
           </div>
           <div id="updateInfo" class="hint" role="status" hidden></div>
           <a id="releaseLink" href="https://github.com/hankeblown/SignPilot/releases/latest" target="_blank" rel="noopener noreferrer" hidden>打开 GitHub 最新发布页 ↗</a>
-        </div>
-        <div class="inline-msg" id="setMsg"></div>
+        </section>
+        <section id="scheduleSettings" class="form-section" hidden>
+          <label class="setting-row">定时自动领取<input class="switch" type="checkbox" id="setSchedEnabled" aria-controls="scheduleOptions"></label>
+          <p class="hint" id="scheduleHelp">托盘运行时，按本机时间执行。需要确认的任务仍要由你授权。</p>
+          <div class="form-section" id="scheduleOptions" hidden>
+            <label class="field">每天的领取时间<input class="input" id="setSchedTimes" placeholder="例如 08:30, 12:00, 20:00" aria-describedby="slotHint"></label>
+            <p class="hint" id="slotHint">使用 24 小时制。多个时间用逗号分隔。</p>
+            <label class="check-row"><input type="checkbox" id="setCatchup">错过后补跑最近一次</label>
+            <div class="hint" id="setSchedNext"></div>
+          </div>
+          <button class="link-btn" id="goToReminders">只想收到提醒？前往通知设置</button>
+        </section>
+        <section id="notifySettings" class="form-section" hidden>
+          <div class="form-section" id="reminderRow" hidden>
+            <label class="setting-row">平台刷新时提醒我<input class="switch" type="checkbox" id="setRefreshReminders" aria-controls="reminderOptions"></label>
+            <p class="hint">托盘运行时只发提醒，不查询或领取。</p>
+            <div class="form-section" id="reminderOptions" hidden>
+              <div class="inline-msg err" id="reminderWarning" role="status" hidden>Windows 通知可能已关闭。请在「设置 → 系统 → 通知」中检查总开关。</div>
+              <label class="check-row"><input type="checkbox" id="setRefreshQuiet" aria-controls="quietHours">设置免打扰时段</label>
+              <div class="form-section" id="quietHours" hidden>
+                <div class="quiet-times">
+                  <label class="field">开始<input type="time" class="input" id="quietStart" aria-describedby="quietHint"></label>
+                  <label class="field"><span>结束<span id="quietNextDay" hidden>（次日）</span></span><input type="time" class="input" id="quietEnd" aria-describedby="quietHint"></label>
+                </div>
+                <p class="hint" id="quietHint">按电脑时间，跳过的提醒不补发。</p>
+                <div class="inline-msg err" id="quietError" role="alert" hidden></div>
+              </div>
+            </div>
+          </div>
+          <label class="field">任务结果通知
+            <select class="input" id="setNotifyMode">
+              <option value="on_fail">只在失败时提醒</option><option value="on_new">有新到账时提醒</option>
+              <option value="always">每次都提醒</option><option value="off">关闭结果通知</option>
+            </select>
+          </label>
+          <details class="group">
+            <summary>手机推送<svg class="ico" aria-hidden="true"><use href="#i-down"/></svg></summary>
+            <label class="field">推送渠道
+              <select class="input" id="setNotifyType">
+                <option value="custom">自动识别</option><option value="bark">Bark</option>
+                <option value="serverchan">Server 酱</option><option value="wecom">企业微信机器人</option>
+                <option value="feishu">飞书机器人</option><option value="desktop">桌面</option>
+              </select>
+            </label>
+            <label class="field">Webhook 地址<input class="input" id="setWebhook" type="password" placeholder="留空保留原有地址" autocomplete="off"></label>
+          </details>
+        </section>
+        <section id="advancedSettings" class="form-section" hidden>
+          <details class="group" id="valuation">
+            <summary>积分换算<svg class="ico" aria-hidden="true"><use href="#i-down"/></svg></summary>
+            <div class="form-row">
+              <label class="field">每元对应积分<input class="input" id="setPointsPerYuan" type="number" min="0.01" step="any"></label>
+              <label class="field">每月订阅成本（元）<input class="input" id="setMonthlyCost" type="number" min="0" step="any"></label>
+            </div>
+          </details>
+          <details class="group">
+            <summary>AI 配方助手<svg class="ico" aria-hidden="true"><use href="#i-down"/></svg></summary>
+            <label class="field">API 地址<input class="input" id="setAiBaseUrl" placeholder="https://api.openai.com/v1"></label>
+            <label class="field">模型名称<input class="input" id="setAiModel" placeholder="填写兼容的模型名"></label>
+            <label class="field">API Key<input class="input" id="setAiKey" type="password" placeholder="留空保留原有密钥" autocomplete="off"></label>
+          </details>
+          <details class="group">
+            <summary>安全与登录<svg class="ico" aria-hidden="true"><use href="#i-down"/></svg></summary>
+            <label class="check-row"><input type="checkbox" id="setAllowCode">允许本地 command / python 能力（高风险）</label>
+            <p class="hint">开启后配方可在本机运行代码。只使用你了解并信任的配方。</p>
+            <div class="form-row">
+              <button class="btn btn-sm" id="btnSecurityDemo">运行安全演示</button>
+              <button class="btn btn-sm btn-danger-ghost" id="btnClearLoginProfile">清理登录窗口数据</button>
+            </div>
+          </details>
+        </section>
+        <section id="syncSettings" class="form-section" hidden>
+          <h3>导出平台配置</h3>
+          <div class="form-row">
+            <button class="btn" id="btnCloudPrepare">生成云端配置包</button>
+            <button class="btn" id="btnExport">导出能力包</button>
+          </div>
+          <h3>合并账本</h3>
+          <label class="field">云端账本地址<input class="input" id="setCloudLedgerUrl" placeholder="GitHub Raw URL 或本地路径"></label>
+          <button class="btn btn-sm" id="btnPullLedger">拉取并合并</button>
+          <label class="field">本地账本文件<input class="input" id="setCloudLedgerPath" placeholder="输入 JSON 文件路径"></label>
+          <button class="btn btn-sm" id="btnImportLedger">导入本地文件</button>
+          <div class="hint" id="setExportMsg" role="status"></div>
+        </section>
       </div>
-      <div class="modal-actions">
-        <button class="btn" id="settingsModalCancel">取消</button>
-        <button class="btn btn-primary" id="btnSaveSettings">保存设置</button>
-      </div>
+      <div class="inline-msg" id="setMsg" role="alert"></div>
+      <div class="modal-actions"><button class="btn" id="settingsModalCancel">取消</button><button class="btn btn-primary" id="btnSaveSettings">保存设置</button></div>
     </div>
-  </div>
+  </dialog>
 
-  <div id="toastWrap" class="toast-wrap"></div>
+  <div id="toastWrap" class="toast-wrap" role="status"></div>
   <script src="/dashboard.js"></script>
   <script src="/app.js"></script>
 </body>
