@@ -281,6 +281,22 @@ class TestSsrfAndMisc(RuntimeCase):
         self.assertEqual(parts[0], r"C:\Windows\System32\cmd.exe")
         self.assertEqual(parts[1], "/c")
 
+    def test_no_automatic_clipboard_and_no_token_copy(self):
+        for rel in ("signpilot/app/approval_service.py", "signpilot/interfaces/desktop.py",
+                    "signpilot/interfaces/tray.py", "signpilot/interfaces/http_api.py",
+                    "signpilot/infra/native_dialog.py"):
+            with open(os.path.join(ROOT, rel), encoding="utf-8") as fh:
+                src = fh.read()
+            for kw in ("clipboard", "SetClipboardData", "OpenClipboard"):
+                self.assertNotIn(kw, src, rel)
+        with open(os.path.join(ROOT, "signpilot", "web", "app.js"), encoding="utf-8") as fh:
+            js = fh.read()
+        self.assertEqual(js.count("navigator.clipboard"), 1)
+        self.assertIn("async function copyText", js)
+        self.assertNotIn("__SP_TOKEN__", js)
+        self.assertNotIn("approval_token", js)
+        self.assertNotIn("approval_code", js.split("async function claim")[0])
+
     def test_webhook_url_migrated_to_vault(self):
         home = tempfile.mkdtemp(prefix="sp_hook_mig_")
         try:
