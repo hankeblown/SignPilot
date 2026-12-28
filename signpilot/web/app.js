@@ -442,9 +442,28 @@
     $("modalDesc").textContent = desc || "";
     $("modalBody").innerHTML = bodyHtml;
     $("modalOk").textContent = okText || "确认";
+    $("modalOk").disabled = false;
     state.modalOk = onOk;
     $("modal").classList.add("open");
     $("modal").setAttribute("aria-hidden", "false");
+  }
+
+  function openDangerConfirm(title, desc, word, okText, onOk) {
+    const html =
+      '<div class="inline-msg err">' + esc(desc) + "</div>" +
+      '<div class="field"><label>请输入确认词 <code>' + esc(word) + "</code> 以继续</label>" +
+      '<input class="input" type="text" autocomplete="off" data-danger-input placeholder="' + esc(word) + '"/></div>' +
+      '<label style="display:flex;gap:8px;align-items:center;margin-top:10px">' +
+      '<input type="checkbox" data-danger-ack/> 我已知晓此操作不可逆，无法撤销</label>';
+    openFormModal(title, "不可逆操作需要二次确认", html, okText || "确认", onOk);
+    const inp = $("modalBody").querySelector("[data-danger-input]");
+    const ack = $("modalBody").querySelector("[data-danger-ack]");
+    const sync = () => {
+      $("modalOk").disabled = !(inp && ack && inp.value.trim() === word && ack.checked);
+    };
+    if (inp) inp.addEventListener("input", sync);
+    if (ack) ack.addEventListener("change", sync);
+    sync();
   }
 
   function closeModal() {
@@ -562,10 +581,10 @@
   function deleteService(id) {
     const s = ((state.data && state.data.services) || []).find((x) => x.id === id);
     const name = (s && s.name) || id;
-    openFormModal("删除平台", "确定删除「" + name + "」吗？对应的授权会被撤销，已保存的登录密钥不会自动删除。", "", "确认删除", async () => {
+    openDangerConfirm("删除平台", "删除「" + name + "」后其授权会被撤销，此操作不可逆，已保存的登录密钥不会自动删除。", id, "确认删除", async () => {
       closeModal();
       try {
-        const r = await api("/api/service/delete", { id });
+        const r = await api("/api/service/delete", { id, confirm: id, acknowledge_irreversible: true });
         if (!r.ok) { toast(r.message || "删除失败", true); return; }
         toast("已删除平台");
         await refresh();
@@ -989,11 +1008,14 @@
   $("btnClaimAll").onclick = () => claim(null);
   $("btnDemo").onclick = runDemo;
   $("btnSecurityDemo").onclick = runSecurityDemo;
-  $("btnClearLoginProfile").onclick = async () => {
-    try {
-      const r = await api("/api/login-profile/clear", {});
-      showMsg("setMsg", r.ok ? (r.message || "已清理登录小窗口保存的登录态") : (r.message || "清理失败"), r.ok ? "ok" : "err");
-    } catch (e) { showMsg("setMsg", e.message, "err"); }
+  $("btnClearLoginProfile").onclick = () => {
+    openDangerConfirm("清理登录态", "清理登录小窗口保存的登录态后无法恢复，需要重新登录。", "CLEAR", "确认清理", async () => {
+      closeModal();
+      try {
+        const r = await api("/api/login-profile/clear", { confirm: "CLEAR", acknowledge_irreversible: true });
+        showMsg("setMsg", r.ok ? (r.message || "已清理登录小窗口保存的登录态") : (r.message || "清理失败"), r.ok ? "ok" : "err");
+      } catch (e) { showMsg("setMsg", e.message, "err"); }
+    });
   };
   $("btnPullLedger").onclick = pullCloudLedger;
   $("btnOnboardClose").onclick = closeOnboard;

@@ -133,17 +133,32 @@ class TestBuiltinHardening(RuntimeCase):
             else:
                 self.assertFalse(data["ok"])
 
-            # 内置适配器不允许删除
-            code, body = http_post(base + "/api/service/delete", {"id": "trae_cn"}, auth)
+            # 内置适配器不允许删除（即使带确认字段）
+            code, body = http_post(base + "/api/service/delete",
+                                   {"id": "trae_cn", "confirm": "trae_cn", "acknowledge_irreversible": True}, auth)
+            self.assertEqual(code, 400)
             self.assertFalse(json.loads(body)["ok"])
 
-            # 普通配方可以删除，并撤销授权
+            # 普通配方：缺少 confirm / acknowledge_irreversible 一律 400 且不删除
             platform = DemoPlatform().start()
             try:
                 self.add_demo(platform)
                 cap = self.rt.registry.get(DEMO_ID)
                 self.rt.ledger.grant_consent(DEMO_ID, self.rt.policy.summary(cap))
                 code, body = http_post(base + "/api/service/delete", {"id": DEMO_ID}, auth)
+                self.assertEqual(code, 400)
+                self.assertIsNotNone(self.rt.registry.get(DEMO_ID))
+                code, body = http_post(base + "/api/service/delete",
+                                       {"id": DEMO_ID, "confirm": "wrong", "acknowledge_irreversible": True}, auth)
+                self.assertEqual(code, 400)
+                code, body = http_post(base + "/api/service/delete",
+                                       {"id": DEMO_ID, "confirm": DEMO_ID}, auth)
+                self.assertEqual(code, 400)
+                self.assertIsNotNone(self.rt.registry.get(DEMO_ID))
+                # 带 confirm=id + acknowledge_irreversible=true 才删除并撤销授权
+                code, body = http_post(base + "/api/service/delete",
+                                       {"id": DEMO_ID, "confirm": DEMO_ID, "acknowledge_irreversible": True}, auth)
+                self.assertEqual(code, 200)
                 self.assertTrue(json.loads(body)["removed"])
                 self.assertIsNone(self.rt.registry.get(DEMO_ID))
                 self.assertFalse(self.rt.ledger.has_consent(DEMO_ID))
@@ -160,6 +175,35 @@ class TestBuiltinHardening(RuntimeCase):
         res = clear_login_profile(self.rt)
         self.assertTrue(res["ok"])
         self.assertFalse(os.path.exists(prof))
+
+    def test_clear_login_profile_api_requires_irreversible_ack(self):
+        srv = ApiServer(self.rt)
+        srv.start()
+        auth = {"X-SignPilot-Token": srv.token}
+        base = f"http://127.0.0.1:{srv.port}"
+        prof = os.path.join(self.rt.home, "login-profile")
+        os.makedirs(prof, exist_ok=True)
+        with open(os.path.join(prof, "cookie"), "w", encoding="utf-8") as fh:
+            fh.write("x")
+        try:
+            code, body = http_post(base + "/api/login-profile/clear", {}, auth)
+            self.assertEqual(code, 400)
+            self.assertTrue(os.path.exists(prof))
+            code, body = http_post(base + "/api/login-profile/clear",
+                                   {"confirm": "clear", "acknowledge_irreversible": True}, auth)
+            self.assertEqual(code, 400)
+            self.assertTrue(os.path.exists(prof))
+            code, body = http_post(base + "/api/login-profile/clear",
+                                   {"confirm": "CLEAR"}, auth)
+            self.assertEqual(code, 400)
+            self.assertTrue(os.path.exists(prof))
+            code, body = http_post(base + "/api/login-profile/clear",
+                                   {"confirm": "CLEAR", "acknowledge_irreversible": True}, auth)
+            self.assertEqual(code, 200)
+            self.assertTrue(json.loads(body)["ok"])
+            self.assertFalse(os.path.exists(prof))
+        finally:
+            srv.stop()
 
     def test_pyproject_includes_builtin_package(self):
         with open(os.path.join(ROOT, "pyproject.toml"), encoding="utf-8") as fh:

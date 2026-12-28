@@ -283,6 +283,9 @@ class ApiServer:
                     return self._json(200, {"ok": True})
                 if path == "/api/service/delete":
                     cid = str(body.get("id") or "")
+                    # 不可逆操作：必须输入确认词（能力 id）并显式勾选确认
+                    if str(body.get("confirm") or "") != cid or body.get("acknowledge_irreversible") is not True:
+                        return self._json(400, {"ok": False, "message": "删除平台是不可逆操作：请传入 confirm=能力 id 且 acknowledge_irreversible=true"})
                     cap = rt.registry.get(cid)
                     if cap is None:
                         return self._json(404, {"ok": False, "message": f"能力不存在：{cid}"})
@@ -294,6 +297,9 @@ class ApiServer:
                         rt.ledger.audit("user", "capability.delete", cid, "ok", "")
                     return self._json(200, {"ok": True, "removed": removed})
                 if path == "/api/login-profile/clear":
+                    # 不可逆操作：必须输入确认词 CLEAR 并显式勾选确认
+                    if str(body.get("confirm") or "") != "CLEAR" or body.get("acknowledge_irreversible") is not True:
+                        return self._json(400, {"ok": False, "message": "清理登录态是不可逆操作：请传入 confirm=CLEAR 且 acknowledge_irreversible=true"})
                     from ..infra.login_capture import clear_login_profile
                     res = clear_login_profile(rt)
                     rt.ledger.audit("user", "login_profile.clear", "", "ok", res.get("message", ""))
