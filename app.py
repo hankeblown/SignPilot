@@ -278,7 +278,10 @@ def main():
         runner._log(f"开始执行定时任务：{reason}")
         runner.run_async(ids=None, mode="claim", auto_exit=False)
 
-    srv = ApiServer(reg, vault, storage, runner, notify_test_fn=notify_fn,
+    def test_notify_fn(results):
+        return send_notification(load_config(), vault, results, force=True, tray_obj=None)
+
+    srv = ApiServer(reg, vault, storage, runner, notify_test_fn=test_notify_fn,
                     on_shutdown=quit_all, on_open_window=open_main_window)
     srv.start()
     win_info["url"] = f"http://127.0.0.1:{srv.port}/"

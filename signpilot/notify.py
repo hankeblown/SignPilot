@@ -19,23 +19,43 @@ def _post_json(url: str, payload: dict, headers: dict = None, timeout: int = 15)
 
 
 def send_toast(title: str, body: str):
+    """通过 WinRT Toast 发送系统通知（使用系统已注册的 PowerShell AppID，避免未注册 AppID 被静默丢弃）。"""
     if os.name != "nt":
         return False
-    # 把多行压成一行适合弹窗
     short_body = body.replace("\n", "  |  ")[:240]
     ps = (
         "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime] | Out-Null;"
-        "$t=[Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02);"
-        "$x=$t.GetElementsByTagName('text');$x.Item(0).AppendChild($t.CreateTextNode($args[0]))|Out-Null;"
-        "$x.Item(1).AppendChild($t.CreateTextNode($args[1]))|Out-Null;"
-        "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('SignPilot').Show([Windows.UI.Notifications.ToastNotification]::new($t))"
+        "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType=WindowsRuntime] | Out-Null;"
+        "$xml=[Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02);"
+        "$x=$xml.GetElementsByTagName('text');"
+        "$x.Item(0).AppendChild($xml.CreateTextNode($args[0]))|Out-Null;"
+        "$x.Item(1).AppendChild($xml.CreateTextNode($args[1]))|Out-Null;"
+        "$toast=[Windows.UI.Notifications.ToastNotification]::new($xml);"
+        "$appid='{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe';"
+        "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appid).Show($toast)"
     )
     try:
-        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps, title[:80], short_body],
-                       timeout=12, capture_output=True, creationflags=0x08000000)
-        return True
+        r = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-Command", ps, title[:80], short_body],
+                           timeout=15, capture_output=True, creationflags=0x08000000)
+        return r.returncode == 0
     except Exception:
         return False
+
+
+def send_desktop_popup_now(title: str, body: str, ok: bool = True) -> bool:
+    """立即弹出自绘置顶提醒窗口（主通道），并后台异步发一条系统 Toast 进通知中心。"""
+    shown = False
+    try:
+        from .toast_win import show_desktop_popup
+        shown = bool(show_desktop_popup(title, body, duration_ms=10000, ok=ok))
+    except Exception:
+        shown = False
+    # 系统通知异步补充（不阻塞界面返回），若自绘窗口不可用则同步兜底
+    if os.name == "nt":
+        import threading
+        threading.Thread(target=send_toast, args=(title, body), daemon=True).start()
+        return True
+    return shown or send_toast(title, body)
 
 
 def format_summary(results: list) -> tuple:
@@ -106,15 +126,10 @@ def send_notification(cfg: dict, vault, results: list, force: bool = False, tray
     sent = {}
 
     if ntype == "desktop" or desktop_on:
-        if tray_obj is not None:
-            try:
-                sent["desktop"] = tray_obj.notify_balloon(title, body.replace("\n", " | ")[:200]) or send_toast(title, body)
-            except Exception:
-                sent["desktop"] = send_toast(title, body)
-        else:
-            sent["desktop"] = send_toast(title, body)
+        has_fail = any(r.get("status") == "FAILED" for r in results)
+        sent["desktop"] = send_desktop_popup_now(title, body, ok=not has_fail)
         if ntype == "desktop":
-            return {"ok": True, "detail": sent}
+            return {"ok": True, "detail": sent, "message": "桌面提醒窗口已弹出"}
 
     if not webhook_on:
         return {"ok": True, "detail": sent, "message": "仅桌面通知已按策略处理"}

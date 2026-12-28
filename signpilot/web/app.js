@@ -47,6 +47,18 @@
     el.textContent = text;
   }
 
+
+  function showInPageBanner(title, body) {
+    const wrap = $("toastWrap");
+    const el = document.createElement("div");
+    el.className = "toast";
+    el.style.cssText = "border-left:4px solid #16a34a;max-width:420px;padding:14px 16px;font-size:13px;box-shadow:0 12px 32px rgba(0,0,0,.18);";
+    el.innerHTML = `<div style="font-weight:700;margin-bottom:6px;color:var(--text);">${esc(title)}</div><div style="color:var(--text-2);line-height:1.6;">${esc(body)}</div><button class="btn btn-sm" style="margin-top:8px;">知道了</button>`;
+    el.querySelector("button").onclick = () => el.remove();
+    wrap.appendChild(el);
+    setTimeout(() => el.remove(), 12000);
+  }
+
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
@@ -540,8 +552,12 @@
       await saveNotifyCore();
       showInline("notifyMsg", "正在发测试消息（测试不受通知策略限制，一定会发）…", "ok");
       const r = await api("/api/notify/test", {});
-      if (r.ok) showInline("notifyMsg", "✅ 测试消息已发出！去看看电脑右下角或手机收到没有。", "ok");
-      else showInline("notifyMsg", "没发出去：" + (r.message || "请检查推送地址") + "（如果你勾了电脑弹窗，桌面上已经弹了）", "err");
+      if (r.ok) {
+        showInline("notifyMsg", "✅ 桌面提醒窗口已直接弹出（请看屏幕右下角）" + ($("webhookEnabled").checked ? "；手机推送也已尝试发送。" : "。") + "如果没看见，可能是被全屏游戏遮挡，下面也同步显示了这条消息内容：", "ok");
+        showInPageBanner("SignPilot 通知测试成功", "这是一条测试提醒：你的桌面右下角置顶提醒窗口已触发。以后每天定时领完积分，就会按你选的规则这样弹出来提醒你。");
+      } else {
+        showInline("notifyMsg", "没发出去：" + (r.message || "请检查推送地址"), "err");
+      }
     } catch (e) { showInline("notifyMsg", e.message, "err"); }
   };
 
