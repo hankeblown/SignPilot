@@ -6,6 +6,19 @@ if os.name == "nt":
     from ctypes import wintypes  # type: ignore
     WINFUNCTYPE = ctypes.WINFUNCTYPE  # type: ignore
 else:
+    class _Point(ctypes.Structure):
+        _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+    class _Msg(ctypes.Structure):
+        _fields_ = [
+            ("hwnd", ctypes.c_void_p),
+            ("message", ctypes.c_uint),
+            ("wParam", ctypes.c_size_t),
+            ("lParam", ctypes.c_ssize_t),
+            ("time", ctypes.c_ulong),
+            ("pt", _Point),
+        ]
+
     class _WinTypes:
         DWORD = ctypes.c_ulong
         WORD = ctypes.c_ushort
@@ -27,19 +40,8 @@ else:
         HGDIOBJ = ctypes.c_void_p
         LPCWSTR = ctypes.c_wchar_p
         LPVOID = ctypes.c_void_p
-
-        class POINT(ctypes.Structure):
-            _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
-
-        class MSG(ctypes.Structure):
-            _fields_ = [
-                ("hwnd", ctypes.c_void_p),
-                ("message", ctypes.c_uint),
-                ("wParam", ctypes.c_size_t),
-                ("lParam", ctypes.c_ssize_t),
-                ("time", ctypes.c_ulong),
-                ("pt", POINT),
-            ]
+        POINT = _Point
+        MSG = _Msg
 
     wintypes = _WinTypes()  # type: ignore
     WINFUNCTYPE = ctypes.CFUNCTYPE  # type: ignore

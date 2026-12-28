@@ -139,7 +139,7 @@ class TestRunner(RuntimeCase):
         raw = {
             "schema": "signpilot.capability/v1", "id": "local_cmd", "name": "本地命令",
             "runtime": "command", "trust": "local", "risk": "low", "enabled": True,
-            "permissions": {}, "command": 'python -c "print(123)"',
+            "permissions": {}, "command": f'"{sys.executable}" -c "print(123)"',
         }
         self.rt.registry.save_user(raw)
         res = self.rt.runner.run(ids=["local_cmd"], action="claim", confirm=True)
