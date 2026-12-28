@@ -243,11 +243,19 @@ class RunService:
     def _execute_command(self, cap) -> Result:
         t0 = time.time()
         try:
-            argv = self._split_command(cap.raw.get("command") or "")
+            cmd_raw = cap.raw.get("command")
+            if isinstance(cmd_raw, list):
+                argv = [str(render_value(x, cap, self.vault)) for x in cmd_raw]
+                if not argv or any(not x.strip() for x in argv):
+                    return Result(FAILED, "command 能力缺少 command 字段", error_code=E_UNSUPPORTED)
+            else:
+                # 兼容旧 string 形式（lint 会提示改用 list 形式）
+                argv = self._split_command(str(cmd_raw or ""))
             if not argv:
                 return Result(FAILED, "command 能力缺少 command 字段", error_code=E_UNSUPPORTED)
             env = {"PATH": os.environ.get("PATH", ""), "SYSTEMROOT": os.environ.get("SYSTEMROOT", "")}
-            kwargs = {"capture_output": True, "text": True, "timeout": float(self.settings.get("timeout_sec", 15)), "env": env}
+            kwargs = {"capture_output": True, "text": True, "shell": False,
+                      "timeout": float(self.settings.get("timeout_sec", 15)), "env": env}
             if os.name == "nt":
                 kwargs["creationflags"] = 0x08000000
             proc = subprocess.run(argv, **kwargs)

@@ -11,4 +11,7 @@ enabled: false
 
 permissions: {}
 
-command: python -c "print('hello from signpilot')"
+command:
+  - python
+  - -c
+  - "print('hello from signpilot')"

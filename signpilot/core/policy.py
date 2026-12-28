@@ -192,6 +192,8 @@ class PolicyEngine:
         verify = raw.get("verify") if isinstance(raw.get("verify"), dict) else {}
         vreq = verify.get("request") if isinstance(verify.get("request"), dict) else {}
         sr = raw.get("status_request") if isinstance(raw.get("status_request"), dict) else {}
+        cmd_raw = raw.get("command")
+        command_norm = [str(x) for x in cmd_raw] if isinstance(cmd_raw, list) else str(cmd_raw or "")
         canonical = {
             "runtime": cap.runtime,
             "risk": cap.risk,
@@ -200,7 +202,7 @@ class PolicyEngine:
             "request": {"method": str(req.get("method") or "").upper(), "url": str(req.get("url") or "")},
             "verify": {"method": str(vreq.get("method") or "").upper(), "url": str(vreq.get("url") or "")},
             "status_request": {"method": str(sr.get("method") or "").upper(), "url": str(sr.get("url") or "")},
-            "command": str(raw.get("command") or ""),
+            "command": command_norm,
         }
         blob = json.dumps(canonical, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(blob.encode("utf-8")).hexdigest()

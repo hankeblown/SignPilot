@@ -248,8 +248,16 @@ def validate_manifest(raw: Any) -> List[str]:
         if not methods:
             errors.append("permissions.network.methods 不能为空")
 
-    if runtime == "command" and not str(raw.get("command") or "").strip():
-        errors.append("command 能力缺少 command 字段")
+    if runtime == "command":
+        cmd = raw.get("command")
+        if isinstance(cmd, list):
+            if not cmd or any(not isinstance(x, str) or not x.strip() for x in cmd):
+                errors.append("command 列表不能为空，且每个参数必须是非空字符串")
+        elif isinstance(cmd, str):
+            if not cmd.strip():
+                errors.append("command 能力缺少 command 字段")
+        else:
+            errors.append("command 能力缺少 command 字段（需为非空字符串或字符串列表）")
 
     # 所有 HTTP 步骤的 URL / 方法必须在白名单内
     for stage, step in _steps(raw):
@@ -339,6 +347,8 @@ def lint_capability(cap: Capability) -> List[str]:
     # 4) 风险提示
     if cap.runtime in ("command", "python"):
         issues.append("[高风险] 代码类能力仅允许本地执行，需要 settings.allow_local_code=true")
+    if cap.runtime == "command" and isinstance(raw.get("command"), str):
+        issues.append("[建议] command 建议使用 list 形式（避免 Windows 引号/空格拆分歧义）")
     if cap.risk == "high":
         issues.append("[提示] 高风险能力每次执行都需要用户确认")
     if not cap.verify and cap.runtime == "http":
