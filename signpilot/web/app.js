@@ -108,7 +108,7 @@
     $("todayReal").textContent = "+" + (rep.today_real || 0);
     $("totalReal").textContent = "+" + (rep.total_real || 0);
     $("streak").textContent = (rep.streak_days || 0) + " 天";
-    $("rate").textContent = (rep.success_rate != null ? rep.success_rate : "—") + "%";
+    $("rate").textContent = rep.success_rate != null ? rep.success_rate + "%" : "—";
     $("estimated").textContent = rep.total_estimated || 0;
     $("todaySub").textContent = "只统计已核验的到账" + (rep.period_value_yuan ? " · 近 30 天捕获 ≈ ¥" + rep.period_value_yuan : "");
 
@@ -148,20 +148,23 @@
       const tags = [
         isBuiltin ? '<span class="tag brand simple-only">免设置</span>' : "",
         s.risk === "high" ? '<span class="tag warn">高风险</span>' : "",
+        (!s.enabled && s.disabled_reason) ? '<span class="tag warn">' + esc(s.disabled_reason) + "</span>" : "",
         missing.length ? '<span class="tag warn">缺少登录信息</span>' : "",
         (s.days_left != null && s.days_left <= 14) ? '<span class="tag warn">' + (s.days_left <= 0 ? "已到期" : s.days_left + " 天后到期") + "</span>" : "",
         '<span class="tag advanced-only">' + esc(TRUST_LABEL[s.trust] || s.trust) + "</span>",
         '<span class="tag advanced-only">' + esc(RISK_LABEL[s.risk] || s.risk) + "</span>",
       ].join("");
-      const msg = missing.length
-        ? "填入登录信息后即可领取"
-        : (simple ? friendlyMsg({ status: st, message: s.last_message, error_code: s.last_error_code }) : (s.last_message || s.description || "还没运行过"));
+      const msg = (!s.enabled && s.disabled_reason)
+        ? s.disabled_reason
+        : (missing.length
+          ? "填入登录信息后即可领取"
+          : (simple ? friendlyMsg({ status: st, message: s.last_message, error_code: s.last_error_code }) : (s.last_message || s.description || "还没运行过")));
       const h = healthMap[s.id];
       const metaParts = [
         esc(s.id), esc(isBuiltin ? "内置适配器" : s.runtime),
         esc((s.hosts || []).join(", ") || "本机登录态"),
       ];
-      if (h) metaParts.push("成功率 " + esc(h.success_rate) + "%");
+      if (h && h.success_rate != null) metaParts.push("成功率 " + esc(h.success_rate) + "%");
       if (s.expires_at) metaParts.push("到期 " + esc(s.expires_at));
       if (s.redeem_note) metaParts.push(esc(s.redeem_note));
       const meta = '<div class="svc-meta advanced-only">' + metaParts.join(" · ") + "</div>";
@@ -171,6 +174,7 @@
             '<button class="btn btn-sm advanced-only" data-act="status" data-id="' + esc(s.id) + '">查状态</button>',
             s.runtime === "http" ? '<button class="btn btn-sm advanced-only" data-act="heal" data-id="' + esc(s.id) + '">自愈</button>' : "",
             !isBuiltin ? '<button class="btn btn-sm advanced-only" data-act="yaml" data-id="' + esc(s.id) + '">YAML</button>' : "",
+            !isBuiltin ? '<button class="btn btn-sm advanced-only btn-danger-ghost" data-act="delete" data-id="' + esc(s.id) + '">删除</button>' : "",
             '<button class="btn btn-sm btn-primary" data-act="claim" data-id="' + esc(s.id) + '">领取</button>',
           ].filter(Boolean).join("");
       return '<div class="service' + (s.enabled ? "" : " disabled") + '">' +
@@ -198,6 +202,7 @@
       } else if (act === "claim") el.onclick = () => claim([id]);
       else if (act === "status") el.onclick = () => checkStatus([id]);
       else if (act === "heal") el.onclick = () => heal(id);
+      else if (act === "delete") el.onclick = () => deleteService(id);
       else if (act === "yaml") el.onclick = () => openYaml(id);
       else if (act === "vault") el.onclick = () => openVaultModal(id);
     });
@@ -268,7 +273,8 @@
     if (rep.period_value_yuan) parts.push("≈ ¥" + rep.period_value_yuan);
     if (rep.payback_rate != null) parts.push("回本 " + rep.payback_rate + "%");
     if (rep.heal && (rep.heal.candidates || rep.heal.applied)) {
-      parts.push("自愈 " + rep.heal.applied + "/" + rep.heal.candidates + "（" + rep.heal.success_rate + "%）");
+      const ar = rep.heal.apply_rate != null ? rep.heal.apply_rate + "%" : "—";
+      parts.push("自愈应用 " + rep.heal.applied + "/" + rep.heal.candidates + "（应用率 " + ar + "）");
     }
     $("valueMeta").textContent = parts.join(" · ");
     const max = Math.max(1, ...daily.map((d) => d.real || 0));
@@ -423,7 +429,8 @@
     try {
       const r = await api("/api/ledger/pull", { url });
       if (!r.ok) return showMsg("setExportMsg", r.message || "拉取失败", "err");
-      showMsg("setExportMsg", "云端账本已合并：新增 " + r.inserted + " 条，跳过重复 " + r.skipped + " 条", "ok");
+      showMsg("setExportMsg", "云端账本已合并：新增 " + r.inserted + " 条，跳过重复 " + r.skipped + " 条" +
+        (r.verify_note ? "（" + r.verify_note + "）" : ""), "ok");
       await refresh();
     } catch (e) {
       showMsg("setExportMsg", e.message, "err");
@@ -519,18 +526,26 @@
     if (res.ok === false && res.message) { toast(res.message, true); return; }
     const s = summarize(res);
     toast(s.text, !s.ok);
+    const note = res.notification || {};
+    if (note && note.error) toast("通知发送失败：" + note.error, true);
   }
 
-  async function claim(ids, confirm) {
+  async function claim(ids, approvalToken) {
     if (state.busy) return;
     setBusy(true);
     try {
-      const res = await api("/api/claim", { ids: ids || null, confirm: !!confirm });
+      const payload = { ids: ids || null };
+      if (approvalToken) payload.approval_token = approvalToken;
+      const res = await api("/api/claim", payload);
       if (res.needs_confirmation && res.needs_confirmation.length) {
         if (res.results && res.results.length) handleResult(res);
         openConfirm(res.needs_confirmation, async () => {
           closeModal();
-          await claim(ids, true);
+          try {
+            const issued = await api("/api/approval/issue", { ids: ids || null });
+            if (!issued.ok || !issued.token) throw new Error(issued.message || "签发授权令牌失败");
+            await claim(ids, issued.token);
+          } catch (e) { toast(e.message, true); }
         });
         return;
       }
@@ -541,6 +556,20 @@
       setBusy(false);
       await refresh();
     }
+  }
+
+  function deleteService(id) {
+    const s = ((state.data && state.data.services) || []).find((x) => x.id === id);
+    const name = (s && s.name) || id;
+    openFormModal("删除平台", "确定删除「" + name + "」吗？对应的授权会被撤销，已保存的登录密钥不会自动删除。", "", "确认删除", async () => {
+      closeModal();
+      try {
+        const r = await api("/api/service/delete", { id });
+        if (!r.ok) { toast(r.message || "删除失败", true); return; }
+        toast("已删除平台");
+        await refresh();
+      } catch (e) { toast(e.message, true); }
+    });
   }
 
   async function checkStatus(ids) {
@@ -959,6 +988,12 @@
   $("btnClaimAll").onclick = () => claim(null);
   $("btnDemo").onclick = runDemo;
   $("btnSecurityDemo").onclick = runSecurityDemo;
+  $("btnClearLoginProfile").onclick = async () => {
+    try {
+      const r = await api("/api/login-profile/clear", {});
+      showMsg("setMsg", r.ok ? (r.message || "已清理登录小窗口保存的登录态") : (r.message || "清理失败"), r.ok ? "ok" : "err");
+    } catch (e) { showMsg("setMsg", e.message, "err"); }
+  };
   $("btnPullLedger").onclick = pullCloudLedger;
   $("btnOnboardClose").onclick = closeOnboard;
   $("ob1").onclick = () => { obSet("sp-ob1"); renderOnboard(); openAgentModal(); };

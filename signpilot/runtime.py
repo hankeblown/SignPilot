@@ -43,7 +43,17 @@ class Runtime:
         self.http = HttpClient()
         self.ledger = LedgerService(self.storage, self.vault, self.settings)
         self.registry = CapabilityService(dirs)
+        self.registry.settings = self.settings
         self.policy = PolicyEngine(self.settings)
+        # 旧版本可能把 webhook_url 明文存在 settings.json；迁移进 Vault 并清空明文
+        try:
+            legacy_hook = str(self.settings.get("webhook_url", "") or "").strip()
+            if legacy_hook:
+                if not self.vault.has("notify.webhook"):
+                    self.vault.set("notify.webhook", legacy_hook)
+                self.settings.update({"webhook_url": ""})
+        except Exception:
+            pass
         self.notifier = Notifier(self.settings, self.vault, self.http)
         self.runner = RunService(
             self.registry, self.vault, self.ledger, self.policy, self.settings, self.http, self.notifier
@@ -59,7 +69,9 @@ class Runtime:
         for cap in caps:
             d = cap.to_public_dict()
             d["missing_secrets"] = [k for k in cap.secrets if not self.vault.has(k)]
-            d["consent"] = self.ledger.has_consent(cap.id)
+            d["permission_hash"] = self.policy.permission_hash(cap)
+            d["consent"] = self.ledger.has_consent(cap.id, d["permission_hash"])
+            d["disabled_reason"] = str(getattr(cap, "disabled_reason", "") or "")
             rec = last.get(cap.id)
             if rec:
                 d["last_status"] = rec["status"]

@@ -204,9 +204,19 @@ class ApiServer:
                 rt = srv.runtime
                 if path == "/api/claim":
                     ids = body.get("ids") or None
+                    # API 通道不接受 confirm 布尔值，只接受人工通道签发的一次性 approval_token
                     res = rt.runner.run(ids=ids, action="claim",
                                         dry_run=bool(body.get("dry_run", False)),
-                                        confirm=bool(body.get("confirm", False)))
+                                        channel="api",
+                                        approval_token=str(body.get("approval_token") or ""))
+                    return self._json(200, res)
+                if path == "/api/approval/issue":
+                    ids = body.get("ids") or None
+                    try:
+                        ttl = float(body.get("ttl") or 180)
+                    except Exception:
+                        ttl = 180.0
+                    res = rt.runner.issue_approval(ids=ids, ttl=max(30.0, min(ttl, 600.0)))
                     return self._json(200, res)
                 if path == "/api/status":
                     ids = body.get("ids") or None
@@ -221,11 +231,42 @@ class ApiServer:
                     cap = rt.registry.get(cid)
                     if cap is None:
                         return self._json(404, {"ok": False, "message": f"能力不存在：{cid}"})
+                    enabled = bool(body.get("enabled", True))
+                    if getattr(cap, "source_path", "") == "builtin":
+                        # 内置适配器不能走 save_user（python/builtin 不满足 YAML 校验），改存 settings.disabled_builtins
+                        if not enabled and os.name != "nt":
+                            return self._json(400, {"ok": False, "message": "本机适配器仅支持 Windows"})
+                        disabled = [str(x) for x in (rt.settings.get("disabled_builtins", []) or [])]
+                        if enabled:
+                            disabled = [x for x in disabled if x != cid]
+                        elif cid not in disabled:
+                            disabled.append(cid)
+                        rt.settings.update({"disabled_builtins": disabled})
+                        rt.registry.scan()
+                        rt.ledger.audit("user", "capability.toggle", cid, "ok", f"enabled={enabled}")
+                        return self._json(200, {"ok": True})
                     raw = dict(cap.raw)
-                    raw["enabled"] = bool(body.get("enabled", True))
+                    raw["enabled"] = enabled
                     rt.registry.save_user(raw)
-                    rt.ledger.audit("user", "capability.toggle", cid, "ok", f"enabled={raw['enabled']}")
+                    rt.ledger.audit("user", "capability.toggle", cid, "ok", f"enabled={enabled}")
                     return self._json(200, {"ok": True})
+                if path == "/api/service/delete":
+                    cid = str(body.get("id") or "")
+                    cap = rt.registry.get(cid)
+                    if cap is None:
+                        return self._json(404, {"ok": False, "message": f"能力不存在：{cid}"})
+                    if getattr(cap, "source_path", "") == "builtin":
+                        return self._json(400, {"ok": False, "message": "内置适配器不能删除，可在高级模式中停用"})
+                    removed = rt.registry.remove_user(cid)
+                    if removed:
+                        rt.ledger.revoke_consent(cid)
+                        rt.ledger.audit("user", "capability.delete", cid, "ok", "")
+                    return self._json(200, {"ok": True, "removed": removed})
+                if path == "/api/login-profile/clear":
+                    from ..infra.login_capture import clear_login_profile
+                    res = clear_login_profile(rt)
+                    rt.ledger.audit("user", "login_profile.clear", "", "ok", res.get("message", ""))
+                    return self._json(200, res)
                 if path == "/api/vault/set":
                     key = str(body.get("key") or "").strip()
                     value = str(body.get("value") or "")
@@ -240,8 +281,21 @@ class ApiServer:
                     rt.ledger.audit("user", "consent.revoke", cid, "ok" if removed else "noop", "")
                     return self._json(200, {"ok": True, "revoked": removed})
                 if path == "/api/config":
-                    updated = rt.settings.update(body)
-                    rt.ledger.audit("user", "config.update", "", "ok", json.dumps({k: body[k] for k in body if k in updated}, ensure_ascii=False))
+                    patch = dict(body or {})
+                    hook = patch.pop("webhook_url", None)
+                    if hook is not None:
+                        hook_s = str(hook).strip()
+                        if hook_s:
+                            rt.vault.set("notify.webhook", hook_s)
+                        else:
+                            try:
+                                rt.vault.delete("notify.webhook")
+                            except Exception:
+                                pass
+                    updated = rt.settings.update(patch)
+                    updated["webhook_url"] = ""
+                    rt.ledger.audit("user", "config.update", "", "ok",
+                                    json.dumps({k: patch[k] for k in patch if k in updated and k != "webhook_url"}, ensure_ascii=False))
                     return self._json(200, {"ok": True, "settings": updated})
                 if path == "/api/autostart":
                     from . import autostart
@@ -400,10 +454,7 @@ class ApiServer:
                             out[rid] = {"service_id": rid, "status": "FAILED", "message": "未找到该能力"}
                             return
                         try:
-                            if getattr(cap, "runtime", "") == "python":
-                                res = rt.runner._execute_builtin(cap, "status")
-                            else:
-                                res = rt.runner._execute_status(cap)
+                            res = rt.runner.query_status_one(rid)
                             out[rid] = {"service_id": rid, "name": cap.name, **res.to_dict()}
                         except Exception as exc:
                             out[rid] = {"service_id": rid, "status": "FAILED", "message": str(exc)[:120]}

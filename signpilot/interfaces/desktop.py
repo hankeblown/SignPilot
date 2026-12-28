@@ -175,10 +175,19 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
             win_info["cdp_port"] = cdp_port
             win_info["url"] = url
 
-    def run_claim(reason: str = "手动触发"):
+    def run_claim(reason: str = "手动触发", human: bool = False):
         runtime.runner.log(f"开始领取：{reason}")
-        res = runtime.runner.run(action="claim", confirm=False)
-        if res.get("needs_confirmation"):
+        if human:
+            # 托盘点击 / 用户手动启动属于人类通道：签发一次性授权令牌（短时效、绑定权限指纹）
+            try:
+                token = runtime.runner.issue_approval().get("token", "")
+                res = runtime.runner.run(action="claim", channel="desktop", approval_token=token)
+            except Exception as exc:
+                runtime.runner.log(f"人工确认签发失败：{exc}", "warn")
+                res = {"ok": False, "message": str(exc)[:160]}
+        else:
+            res = runtime.runner.run(action="claim", confirm=False)
+        if isinstance(res, dict) and res.get("needs_confirmation"):
             names = "、".join(s["name"] for s in res["needs_confirmation"])
             if state["tray"]:
                 try:
@@ -201,7 +210,7 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
         return res
 
     def on_claim():
-        threading.Thread(target=lambda: run_claim("托盘/定时触发"), daemon=True).start()
+        threading.Thread(target=lambda: run_claim("托盘/手动触发", human=True), daemon=True).start()
 
     def quit_all():
         with lock:

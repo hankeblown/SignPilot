@@ -1,5 +1,6 @@
 """能力注册中心：扫描、校验、保存、删除与 lint。"""
 import os
+import time
 from typing import Dict, List, Optional
 
 from .. import yamlutil
@@ -17,15 +18,43 @@ class CapabilityService:
         self.dirs = [str(d) for d in dirs]
         self._items: Dict[str, Capability] = {}
         self._errors: Dict[str, str] = {}
+        self.settings = None
+        self._last_scan = 0.0
+        self._cache_ttl = 2.0
 
     @property
     def user_dir(self) -> str:
         return self.dirs[-1]
 
+    def _apply_settings(self, items: Dict[str, Capability]):
+        """应用用户停用列表，并给出禁用原因（内置适配器 / 非 Windows）。"""
+        disabled = []
+        if self.settings is not None:
+            try:
+                disabled = [str(x) for x in (self.settings.get("disabled_builtins", []) or [])]
+            except Exception:
+                disabled = []
+        for cap in items.values():
+            if getattr(cap, "source_path", "") != "builtin":
+                continue
+            reason = ""
+            if not cap.enabled:
+                reason = "仅支持 Windows 本机" if os.name != "nt" else "已停用"
+            if cap.id in disabled:
+                cap.enabled = False
+                reason = "已在设置中停用"
+            elif os.name == "nt":
+                cap.enabled = True
+                reason = ""
+            try:
+                cap.disabled_reason = reason
+            except Exception:
+                pass
+
     def scan(self) -> List[Capability]:
         items: Dict[str, Capability] = {}
         errors: Dict[str, str] = {}
-        # 内置本机适配器（免设置）：WorkBuddy / Trae CN / Qoder CN
+        # 内置本机适配器：WorkBuddy / Trae CN / Qoder CN
         try:
             from ..builtin.adapters import builtin_capabilities
             for cap in builtin_capabilities():
@@ -46,11 +75,15 @@ class CapabilityService:
                     items[cap.id] = cap
                 except Exception as exc:
                     errors[fn] = str(exc)
+        self._apply_settings(items)
         self._items = items
         self._errors = errors
+        self._last_scan = time.time()
         return list(items.values())
 
     def list(self) -> List[Capability]:
+        if self._items and (time.time() - self._last_scan) < self._cache_ttl:
+            return list(self._items.values())
         return self.scan()
 
     def errors(self) -> Dict[str, str]:
@@ -59,7 +92,7 @@ class CapabilityService:
     def get(self, cid: str) -> Optional[Capability]:
         if not cid:
             return None
-        if cid not in self._items:
+        if cid not in self._items or (time.time() - self._last_scan) >= self._cache_ttl:
             self.scan()
         return self._items.get(cid)
 

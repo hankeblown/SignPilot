@@ -154,9 +154,12 @@ def _worker(tid: str):
               "message": "已弹出登录小窗口！请在里面登录你的网站（扫码或账号密码均可），登录成功后会自动检测。"})
     deadline = time.time() + int(t.get("max_wait", 180))
     last_rep = None
+    last_cookie = None
+    last_detect_at = 0.0
+    MIN_DETECT_INTERVAL = 25.0  # 两次检测之间至少间隔 25 秒，且只在 Cookie 变化时触发
     try:
         while time.time() < deadline and not cancel.is_set():
-            time.sleep(2.0)
+            time.sleep(1.5)
             if proc.poll() is not None:
                 if last_rep and last_rep.get("options"):
                     break
@@ -175,6 +178,15 @@ def _worker(tid: str):
                     s.close()
                 if not cookie_str:
                     continue
+                # 只有 Cookie 发生变化且满足最小间隔时才调用检测，避免每 2 秒轰炸目标站
+                if cookie_str == last_cookie:
+                    continue
+                if last_detect_at and (time.time() - last_detect_at) < MIN_DETECT_INTERVAL:
+                    last_cookie = cookie_str
+                    t["message"] = "登录信息已变化，等待页面稳定后检测…"
+                    continue
+                last_cookie = cookie_str
+                last_detect_at = time.time()
                 t["message"] = f"已检测到 {cookie_str.count('=')} 个该站 Cookie，正在自动验证并寻找签到接口…"
                 rep = detect_signin(runtime, url, name_hint=name_hint, cookie_override=cookie_str,
                                     browser_label="内置登录小窗口")
@@ -198,3 +210,17 @@ def _worker(tid: str):
             t.update({"status": "error", "message": "等待超时，未能确认登录成功或找到签到接口；可改用 cURL 导入。"})
     finally:
         _close_browser(port, proc)
+
+
+def clear_login_profile(runtime) -> dict:
+    """清理登录小窗口的持久化 profile（含所有历史站点登录态）。"""
+    import shutil
+    prof = os.path.join(runtime.home, "login-profile")
+    if not os.path.isdir(prof):
+        return {"ok": True, "removed": False, "message": "登录小窗口数据目录不存在"}
+    try:
+        edge_win.cleanup_profile_browser(prof, timeout=2.0)
+    except Exception:
+        pass
+    shutil.rmtree(prof, ignore_errors=True)
+    return {"ok": True, "removed": not os.path.isdir(prof), "message": "已清理登录小窗口保存的所有站点登录态"}

@@ -7,12 +7,12 @@
   <a href="#"><img alt="Zero runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-10b981"></a>
   <a href="#-mcp-server"><img alt="MCP Native" src="https://img.shields.io/badge/MCP-native-0f172a"></a>
   <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/License-MIT-yellow"></a>
-  <a href="#-测试与质量"><img alt="Tests" src="https://img.shields.io/badge/tests-103%20passing-10b981"></a>
+  <a href="#-测试与质量"><img alt="Tests" src="https://img.shields.io/badge/tests-118%20passing-10b981"></a>
 </p>
 
 <p align="center">
   <b>让 AI 助手安全地替你在真实账户上执行动作，并留下可验证的证据。</b><br/>
-  本地优先 · MCP 原生 · 能力沙箱 · 自愈配方 · 哈希链账本
+  本地优先 · MCP 原生 · 策略级能力沙箱 · 自愈配方 · 哈希链账本
 </p>
 
 ---
@@ -25,11 +25,11 @@
 |---|---|
 | 桌面窗口是产品本体，人点按钮 | **MCP Server 是第一入口**：Claude / Trae / Cursor 直接调用工具，Web 只是控制台 |
 | Cookie 摊在配置里 / 只做加密存储 | **Vault + 最小权限 ACL**：配方只能读自己声明过的 key，密钥永不出边界 |
-| 配方可以访问任意域名、执行任意命令 | **能力沙箱**：域名/方法白名单、SSRF 防护、禁跨域重定向、危险 runtime 默认禁用 |
-| 平台改版 → 全红 → 等人修 | **自愈编译器**：探测同源新接口 → 生成候选 manifest → dry-run → 人工确认后应用 |
+| 配方可以访问任意域名、执行任意命令 | **策略级能力沙箱**（非操作系统级隔离）：域名/方法白名单、SSRF 防护、禁跨域重定向、危险 runtime 默认禁用 |
+| 平台改版 → 全红 → 等人修 | **自愈编译器（有限范围）**：探测同源候选状态接口 → 生成候选 manifest → dry-run → 人工确认后应用；目前不自动改写断言规则 |
 | HTTP 200 就算成功、积分虚高 | **严格断言 + 二次核验 + 真实/估算拆分**：无断言不记成功，未核验不进真实收益 |
 | 重复运行越加越多 | **幂等键 + 回执哈希链 + HMAC 签名**：同日重复记 `DUPLICATE`，账本可校验 |
-| 必须装 GUI 才能用 | **零第三方运行依赖**：MCP / CLI / Web 共用同一套领域引擎，Python 3.9+ 开箱即用 |
+| 必须装 GUI 才能用 | **零第三方运行依赖**：MCP / CLI / Web 共用同一套领域引擎，Python 3.9+ 开箱即用；代价是 YAML/AES/托盘等自行实现，可选安装 `cryptography` / `PyYAML` 可减少自研代码路径（YAML 解析始终使用内置解析器以保证跨机器语义一致） |
 
 ---
 
@@ -103,19 +103,19 @@ python -m signpilot demo --open
 | **领完自动退出** | 桌面模式全部成功且无待确认项时倒计时自动退出；失败或有待授权项时保持运行 |
 | **试用演示 / 安全演示** | 控制台一键跑完 失败→自愈→领取→幂等→哈希链；高级设置一键验证 6 类恶意配方全部被拦截（不发真实请求） |
 | **首次引导与价值换算** | 3 步引导（扫描本机 → 添加平台/填密钥 → 一键领取并开定时）；积分换算人民币、订阅回本率；`expires_at` 到期提醒 |
-| **云端账本自动同步** | 桌面壳后台定时拉取 GitHub Raw 的 `cloud-ledger/latest.json` 并幂等合并；也可在设置里手动「拉取并合并」 |
-| **健康度与自愈统计** | 每平台成功率、自愈候选/应用次数与成功率，在高级模式平台卡片与价值报告展示 |
+| **云端账本自动同步** | 桌面壳后台定时拉取 GitHub Raw（`cloud-ledger` 分支）的 `cloud-ledger/latest.json` 并幂等合并；未通过 `cloud.ledger_key` HMAC 验签的账本按未验签降级（真实到账清零）；也可在设置里手动「拉取并合并」 |
+| **健康度与自愈统计** | 每平台成功率（无记录显示 `—`，不再伪造 100%）、自愈候选/应用次数与**应用率**（applied / candidates，不代表修复成功率），在高级模式平台卡片与价值报告展示 |
 | **脱敏诊断包** | `signpilot doctor --bundle` 生成 zip：系统信息、能力、账本校验、最近记录与审计，不含任何密钥明文 |
 | **网址自动检测** | 粘贴网址 → 读取该站 Cookie 或弹出独立登录小窗口扫码 → 分析页面/JS → 发现签到接口 → 生成带权限声明的候选 manifest |
 | **登录小窗口** | 独立 Edge profile + 官方 DevTools 协议读取 Cookie（含 HttpOnly），不碰个人浏览器，检测完成自动关闭 |
-| **能力沙箱** | 每个能力必须声明 `permissions.network.hosts`、`methods`、`secrets`、`side_effects`；越界即拒绝并写审计 |
+| **策略级能力沙箱** | 每个能力必须声明 `permissions.network.hosts`、`methods`、`secrets`、`side_effects`；越界即拒绝并写审计（策略级隔离，非操作系统沙箱） |
 | **Vault 保险箱** | Windows 使用 DPAPI；其他平台使用 0600 本机密钥文件 + HMAC-SHA256 加密流 + 完整性校验；支持环境变量注入 |
 | **全链路脱敏** | 日志、错误详情、接口返回统一脱敏，覆盖保险箱文件值、环境变量密钥与 Bearer/JWT/API Key 模式 |
 | **严格断言 DSL** | `all/any/not`、`http_in`、`field + equals/in/contains/truthy/exists`；类型严格比较，拒绝 `True == 1`、`0 == "0"` |
 | **二次核验** | 领取后可选 `verify` 请求；未通过则记 `VERIFY_FAILED`；未配置 `verify` 的金额只进“估算”，不进“真实” |
-| **自愈编译器** | 识别 `SCHEMA_CHANGED`（404/405）→ 探测同源候选状态接口 → 生成候选 manifest → dry-run → 人工确认后落盘 |
+| **自愈编译器（有限范围）** | 识别 `SCHEMA_CHANGED`（404/405）→ 探测同源候选状态接口 → 生成候选 manifest → dry-run → 人工确认后落盘；不自动改写断言规则 |
 | **证据账本** | SQLite 回执 + 哈希链 + HMAC 签名；幂等键去重；`signpilot ledger --verify` 可校验完整性 |
-| **授权与审计** | 首次运行 / 高风险能力必须确认；授权可随时撤销；策略拒绝、授权、自愈、密钥变更全部留审计 |
+| **授权与审计** | 首次运行 / 高风险能力必须由**人类通道**确认：控制台点击后签发一次性 `approval_token`（短时效、绑定能力与权限指纹），API / MCP 不接受 `confirm` 布尔值；自愈改动 URL / hosts 后旧授权自动失效；授权可随时撤销；策略拒绝、授权、自愈、密钥变更全部留审计 |
 | **定时与通知** | 多时间点定时 + 错过补跑；Bark / Server 酱 / 企微 / 飞书 / 自定义 Webhook；托盘气泡 + 右下角提醒弹窗 |
 | **本地控制台** | 随机令牌 + Host/Origin 校验 + CSP + 无 CORS；看板、热力图、价值报告、日志、添加平台、填入密钥、设置、自愈弹窗 |
 | **cURL 导入 / 云端配置包** | cURL 敏感值自动入保险箱；一键生成 GitHub Actions 云端配置包 zip 与 Secret 名称清单 |
@@ -137,9 +137,9 @@ python -m signpilot demo --open
 
 ```
 AI 助手 / CLI / Web
-      │  claim(service_ids, confirm?)
+      │  claim(service_ids, approval_token?)
       ▼
-  MCP / API 网关 ── 授权确认（首次或高风险）
+  MCP / API 网关 ── 人类通道一次性授权令牌（首次或高风险）
       │
       ▼
   RunService.plan ── 策略校验（hosts / methods / runtime / secrets ACL）
@@ -203,7 +203,8 @@ SignPilot.exe desktop --no-window --autorun
 1. 打开控制台「设置 → 生成云端配置包（zip）」，解压后把 `my_recipes/` 文件夹上传到 Fork 仓库根目录。
 2. 在仓库 `Settings → Secrets and variables → Actions` 按清单逐个添加 Secret（如 `DEMO_STATION_TOKEN`、`NOTIFY_WEBHOOK`）。
 3. 打开仓库 `Actions` 页启用 **SignPilot Daily Cloud**，可先点 `Run workflow` 手动试跑；之后每天北京时间 08:10 自动执行，失败会自动创建或追加去重 Issue 提醒。
-4. **云端账本回传**：工作流会自动把本次结果提交到仓库 `cloud-ledger/latest.json` 并上传 artifact。桌面端执行 `signpilot import-ledger cloud-ledger/latest.json`，或在「设置 → 云端与导出 → 导入云端账本」填入路径，即可把云端领取合并进本地账本、哈希链、热力图与价值报告（幂等，不会重复计收益）。
+4. **云端账本回传**：工作流会把本次结果提交到独立分支 `cloud-ledger` 的 `cloud-ledger/latest.json`（不再每天往 `master` 提交）并上传 artifact。桌面端执行 `signpilot import-ledger <文件或分支 Raw URL>`，或在「设置 → 云端与导出 → 拉取并合并」填入地址，即可把云端领取合并进本地账本、哈希链、热力图与价值报告（幂等，不会重复计收益）。
+   - **安全**：未通过 HMAC 验签的账本会按“未验签”降级导入（`verified=False`、真实到账清零，仅保留估算并标记 `[未验签]`）；在 Vault 配置 `cloud.ledger_key` 后，云端导出会附带 `signature`，桌面端验签通过才计入真实到账。
 
 > 本地 CLI 也支持云端同款方式：`python -m signpilot --home .signpilot-cloud run --yes --json --ledger-out .signpilot-cloud/ledger-export.json`；设置环境变量 `SECRETS_JSON` 即可自动注入 `SIGNPILOT_SECRET_*`，`my_recipes/` 与 `--recipe-dir` 会被自动加载。
 
@@ -242,7 +243,7 @@ Claude Desktop / Trae / Cursor / 其他 MCP 客户端配置示例：
 
 > “看看我今天有什么积分没领，帮我领一下。”
 >
-> 助手会先调用 `list_services` → `claim`（返回 `needs_confirmation` 与授权范围）→ 你确认后带 `confirm=true` 再调用 → 最后用 `report` 汇报真实到账。
+> 助手会先调用 `list_services` → `claim`（返回 `needs_confirmation` 与授权范围）→ 你在控制台点击确认授权，复制一次性 `approval_token` 交给助手 → 助手带 `approval_token` 再调用 → 最后用 `report` 汇报真实到账。AI 自己传 `confirm=true` 不会生效。
 
 ### 常用 CLI
 
@@ -294,12 +295,12 @@ python scripts/build_exe.py        # 产物：dist/SignPilot.exe（约 7.6 MB）
 |---|---|---|
 | `list_services` | — | 服务列表、信任/风险、缺少密钥、授权状态、最近回执 |
 | `check_status` | `service_ids?` | 只读查询状态，不领取、不写账本 |
-| `claim` | `service_ids?`, `dry_run?`, `confirm?` | 首次/高风险返回 `needs_confirmation` 与授权范围；确认后带 `confirm=true` 执行 |
+| `claim` | `service_ids?`, `dry_run?`, `approval_token?` | 首次/高风险返回 `needs_confirmation` 与授权范围；须由人类在控制台确认后取得一次性 `approval_token` 才能执行（不接受 `confirm` 布尔值） |
 | `vault_status` | — | 只返回 `{key: bool}`，绝不返回值 |
 | `explain_failure` | `run_id` | 错误分类、原因、下一步建议、是否可自愈 |
 | `report` | `days?` | 真实到账、估算、成功率、连续天数、账本校验状态 |
 
-安全约束：`claim` 在未确认前不会发出任何请求；MCP 工具永远不返回明文密钥；所有动作写入账本与审计。
+安全约束：`claim` 在未获得人工通道一次性 `approval_token` 前不会发出任何请求（授权令牌一次性、短时效、绑定能力与权限指纹）；MCP 工具永远不返回明文密钥；所有动作写入账本与审计。
 
 ---
 
@@ -377,11 +378,13 @@ signpilot run --ids my_site --dry-run
 
 当能力返回 404/405，运行器会给出 `SCHEMA_CHANGED` 与自愈提示。自愈编译器会：
 
-1. 从当前请求 URL 推导同源候选状态接口（如 `/api/v2/status`、`/api/status`）；
+1. 从当前请求 URL 推导同源候选状态接口（内置少量常见候选，如 `/api/v2/status`、`/api/status`）；
 2. 使用同一份密钥与请求头探测，识别返回结构；
 3. 生成候选 manifest（更新 `request` / `verify` / `status_request`、递增版本号、记录 `healed_from`）；
 4. 用候选配置做一次 dry-run 状态查询；
 5. **不自动生效**——必须用户执行 `signpilot heal <id> --apply`、在控制台弹窗确认，或调用 `POST /api/heal {apply: true}`。
+
+> **已知限制**：自愈目前是“同源候选路径探测”，不是通用接口逆向；不会自动改写 `assert` 成功断言，也只 dry-run 状态接口，不试跑领取动作。它覆盖的是版本路径升级这类常见场景，其余情况请用 cURL 导入或 AI 配方助手重新生成。
 
 ```bash
 signpilot heal demo_station            # 只生成候选并展示 diff
@@ -412,7 +415,17 @@ signpilot heal demo_station --apply    # 人工确认后应用
 | 账本被悄悄改数 | 回执哈希链 + HMAC 签名，`ledger --verify` 一键校验 |
 | 本地 Web 被 CSRF / DNS Rebinding | 随机会话令牌 + Host/Origin 校验 + 拒绝 OPTIONS + CSP + 无 CORS |
 
-**明确的边界**：本项目只用于自动化**你本人账号**的合法操作；不提供多账号刷分、验证码绕过、批量并发等能力。请遵守目标平台的服务条款。
+**明确的边界与已知限制**
+
+- 本项目只用于自动化**你本人账号**的合法操作；不提供多账号刷分、验证码绕过、批量并发等能力。请遵守目标平台的服务条款。
+- “能力沙箱”是**策略级**访问控制（白名单 / ACL / 断言 / 审计），不是操作系统级进程隔离；开启 `command` / `python` 本地能力意味着信任本机代码。
+- 人工授权令牌保存在桌面/控制台进程内存中，重启即失效；API / MCP 的 `confirm` 布尔值不再具有授权效果。
+- 内置适配器中，WorkBuddy 因旧实现会动态执行 `~/.workbuddy` 下的外部脚本，已在 2.4.0 **禁用**；Trae CN / Qoder CN 读取本机客户端登录态、禁止跟随重定向并对错误信息脱敏，但仍属于依赖客户端私有协议的适配器，平台改版可能失效。
+- 网址自动检测最多保留 10 个候选，其中写操作路径只作为 POST 候选、不发送 GET 探测；写操作路径的默认成功断言仅按 HTTP 200，请在保存后补充业务码断言与二次核验。Chrome/Edge v20 加密 Cookie 无法从浏览器数据库读取，请使用「登录小窗口」。
+- SSRF 防护覆盖 IP 字面量与常见混淆写法（十进制/十六进制/八进制/简写 IPv4、IPv6、localhost 后缀），但不在策略层做 DNS 解析；目标域名由 hosts 白名单固定。
+- 云端账本导入默认不信任；只有配置了 `cloud.ledger_key` 且签名校验通过才计入真实到账。
+- 账本 HMAC 密钥存于同一用户的 Vault：它能检测数据库行被静默篡改，但无法防御已经能以该用户身份解密 Vault 的攻击者。
+- Windows 可执行文件目前**未做代码签名**，SmartScreen/Defender 可能提示风险；请从 GitHub Releases 下载并核对 `SHA256SUMS.txt`。
 
 漏洞报告方式见 [SECURITY.md](SECURITY.md)。
 
@@ -460,7 +473,7 @@ signpilot-v2/
 │   ├── runtime.py            # 依赖装配
 │   ├── settings.py
 │   └── yamlutil.py           # 零依赖 YAML 子集解析/序列化
-├── tests/                    # 103 个离线测试
+├── tests/                    # 118 个离线测试
 ├── examples/capabilities/    # 能力示例
 ├── my_recipes/               # 云端共享配方目录（上传到 GitHub 后由 Actions 执行）
 ├── cloud-ledger/             # 云端账本快照（Actions 自动提交，桌面端可导入合并）
@@ -478,7 +491,7 @@ signpilot-v2/
 ## 测试与质量
 
 ```bash
-python -m unittest discover -s tests -v     # 103 个测试，全离线
+python -m unittest discover -s tests -v     # 118 个测试，全离线
 python scripts/check_examples.py            # 校验示例能力与安全 lint
 ```
 

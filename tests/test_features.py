@@ -31,6 +31,7 @@ class FakeSite:
 
     def __init__(self):
         self.checked = False
+        self.paths = []
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self._server.daemon_threads = True
         self.port = self._server.server_address[1]
@@ -65,6 +66,7 @@ class FakeSite:
                 self.wfile.write(data)
 
             def do_GET(self):
+                site.paths.append(self.path)
                 if self.path == "/":
                     html = ('<html><head><title>Demo Site - 积分</title></head><body>'
                             '<script src="/app.js"></script></body></html>')
@@ -133,8 +135,9 @@ class TestBuiltinAdapters(RuntimeCase):
         cap = caps["trae_cn"]
         self.assertTrue(self.rt.policy.check_capability(cap, "local")[0])
         self.assertFalse(self.rt.policy.check_capability(cap, "cloud")[0])
-        # 本机内置适配器无需授权确认
-        self.assertFalse(self.rt.policy.needs_confirmation(cap, False))
+        # 内置适配器同样需要授权确认（不再免确认）
+        self.assertTrue(self.rt.policy.needs_confirmation(cap, False))
+        self.assertFalse(self.rt.policy.needs_confirmation(cap, True))
 
     def test_result_conversion(self):
         class A:
@@ -173,7 +176,7 @@ class TestBuiltinAdapters(RuntimeCase):
                 return TaskResult("CLAIMED", "已确认", amount=30, verified=True)
 
         with mock.patch.object(self.rt.registry, "list", lambda: [BuiltinCapability(Adapter())]):
-            res = self.rt.runner.run(ids=["fake_builtin"], action="claim")
+            res = self.rt.runner.run(ids=["fake_builtin"], action="claim", confirm=True)
         self.assertTrue(res["ok"])
         item = res["results"][0]
         self.assertEqual(item["status"], "CLAIMED")
@@ -191,10 +194,11 @@ class TestBuiltinAdapters(RuntimeCase):
             points_value = None
 
             def run(self, ctx):
-                raise RuntimeError("未找到 Trae CN 登录态，请先打开并登录")
+                from signpilot.builtin.adapters import AdapterAuthError
+                raise AdapterAuthError("未找到 Trae CN 登录态，请先打开并登录")
 
         with mock.patch.object(self.rt.registry, "list", lambda: [BuiltinCapability(Adapter())]):
-            res = self.rt.runner.run(ids=["fake_missing"], action="claim")
+            res = self.rt.runner.run(ids=["fake_missing"], action="claim", confirm=True)
         item = res["results"][0]
         self.assertEqual(item["status"], "FAILED")
         self.assertEqual(item["error_code"], "AUTH_EXPIRED")
@@ -223,7 +227,13 @@ class TestUrlDetect(RuntimeCase):
         self.assertTrue(manifest["permissions"]["network"]["allow_local"])
         self.assertEqual(manifest["trust"], "local")
         self.assertTrue(manifest["needs_review"])
-        self.assertEqual(manifest["assert"]["success"]["field"], "code")
+        # 写操作路径不再发送 GET 探测，因此只给弱断言并提示用户补充业务码断言
+        self.assertEqual(manifest["assert"]["success"]["http_in"], [200])
+        self.assertTrue(any("业务码" in w for w in opt["warnings"]))
+        self.assertEqual(opt["method"], "POST")
+        # 写操作路径不应被 GET 探测（不替用户扫描/触发签到动作）
+        self.assertNotIn("/api/sign", self.site.paths)
+        self.assertLessEqual(len(rep["options"]), 10)
 
         rid = save_detected(self.rt, rep["session_token"], opt["spec_id"], opt["yaml"], custom_name="我的示例站")
         cap = self.rt.registry.get(rid)

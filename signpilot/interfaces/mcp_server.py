@@ -28,13 +28,14 @@ TOOLS = [
     },
     {
         "name": "claim",
-        "description": "执行领取。首次/高风险需要用户确认：先返回 needs_confirmation，用户确认后带 confirm=true 再调用。",
+        "description": ("执行领取。首次/高风险需要人类在 SignPilot 控制台点击确认授权，控制台会签发一次性 approval_token；"
+                        "AI 只能携带该 token 再调用，不能用布尔值自行确认。"),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "service_ids": {"type": "array", "items": {"type": "string"}},
                 "dry_run": {"type": "boolean", "default": False},
-                "confirm": {"type": "boolean", "default": False},
+                "approval_token": {"type": "string", "description": "由控制台人工确认后签发的一次性授权令牌"},
             },
             "additionalProperties": False,
         },
@@ -118,11 +119,18 @@ def call_tool(runtime, name: str, args: dict) -> dict:
         return runtime.runner.run(ids=ids, action="status")
     if name == "claim":
         ids = args.get("service_ids") or None
-        return runtime.runner.run(
+        res = runtime.runner.run(
             ids=ids, action="claim",
             dry_run=bool(args.get("dry_run", False)),
-            confirm=bool(args.get("confirm", False)),
+            channel="mcp",
+            approval_token=str(args.get("approval_token") or ""),
         )
+        if res.get("needs_confirmation") and not res.get("results"):
+            res["next_step"] = (
+                "需要人类在 SignPilot 控制台点击确认授权以获取一次性 approval_token，"
+                "AI 不能自行确认或伪造授权。"
+            )
+        return res
     if name == "vault_status":
         return _tool_vault_status(runtime)
     if name == "explain_failure":

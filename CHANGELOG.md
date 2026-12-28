@@ -1,5 +1,30 @@
 # Changelog
 
+## [2.4.0] - 2026-12-28
+
+### 安全模型加固（对应安全评审 P0）
+- **人工确认改为人类通道一次性令牌**：控制台点击确认后由 `POST /api/approval/issue` 签发短时效（默认 180 秒）、一次性、绑定能力与权限指纹的 `approval_token`；`/api/claim` 与 MCP `claim` 不再接受 `confirm` 布尔值。MCP 工具描述移除“带 confirm=true 再调用”，改为返回 `next_step` 提示。
+- **授权绑定权限指纹**：consents 表保存 `permission_hash`（runtime/risk/trust/permissions/request/verify/status_request/command 的 SHA-256）；自愈修改 URL/hosts 或密钥声明后旧授权自动失效，必须重新人工确认。高风险能力仍然每次确认。
+- **内置适配器加固**：移除 WorkBuddy 动态 `exec_module` 外部脚本路径（禁用并给出明确原因）；Trae/Qoder 改用禁重定向 opener，3xx 拒绝跟随；缺少登录态/登录失效抛 `AdapterAuthError` 映射为 `AUTH_EXPIRED`；删除 v1 残留的 `RecipeInfo` 引用；内置适配器不再免确认。
+- **AI 配方助手先脱敏再发**：发送第三方 AI 前把 cURL 中的 Cookie / Authorization / body token 替换为 `{{vault.xxx}}` 占位符；真实值只在本地 `_secrets_from_curl` 映射回保险箱。
+- **云端账本完整性**：`import_cloud_rows` 默认不信任（未验签行强制 `verified=False`、`amount_real=0`，仅保留估算并标记 `[未验签]`）；配置 `cloud.ledger_key` 后导出附带 HMAC-SHA256 `signature`，桌面端拉取/导入验签通过才计入真实到账。`daily.yml` 改为向独立分支 `cloud-ledger` 提交，不再每天往 `master` 写提交；只把配方真正需要的 Secret 写入 `GITHUB_ENV`。
+- **SSRF 防护增强**：识别十进制整数、十六进制、八进制、简写 IPv4（如 `2130706433`、`0x7f000001`、`0177.0.0.1`、`127.1`）、IPv6 与 `.localhost`/`.local` 后缀。
+
+### 工程正确性（P0/P1）
+- `pyproject.toml` 补齐 `signpilot.builtin` 包，修复 `pip install` / Docker 镜像中内置适配器缺失。
+- Windows 命令拆分使用 `shlex.split(posix=False)` 并去包裹引号，修复 `C:\Windows\System32\cmd.exe` 被吃掉反斜杠的问题。
+- 内置适配器开关修复：`/api/service/toggle` 对内置能力写 `settings.disabled_builtins`，不再走 YAML 校验；非 Windows 给出“仅支持 Windows 本机”原因。
+- 新增 Web `/api/service/delete`（删除配方并撤销授权）与 `/api/login-profile/clear`（清理登录小窗口持久化登录态）。
+- `webhook_url` 迁移进 Vault（`notify.webhook`），设置接口不再明文落盘；通知发送失败返回 `error` 并在界面提示。
+- 健康度口径修正：无记录的平台成功率返回 `None`（界面显示 `—`）；自愈统计改称 `apply_rate`（应用率），不再冒充修复成功率。
+- 错误分类改用 `AdapterAuthError` 类型判断，不再依赖中文关键词；`/api/agents/check` 改走公开 `query_status_one`，不绕过 `active` 互斥锁。
+- YAML 解析始终使用内置解析器，消除“装了 PyYAML 与没装解析语义不同”的问题；SQLite 增加读取 schema_version 与幂等补列迁移。
+- 性能：Settings 按 mtime 缓存、能力注册表 2 秒 TTL 缓存并在保存/删除/扫描时失效、报告结果短缓存并在写操作/审计/授权变更时失效。
+- 网址检测节流：候选上限 10 个，写操作路径不再发送 GET 探测（只作为 POST 候选）；返回余额/积分但无签到字段的接口降权；写操作候选附带弱断言警告；v20 加密 Cookie 读取失败时明确提示使用登录小窗口。
+- 登录小窗口：改为 Cookie 变化触发 + 最小 25 秒检测间隔，避免每 2 秒轮询目标站。
+- 云端 CLI `import-ledger` 改走 `HttpClient` 并验签；`SECRETS_JSON` 仅由工作流按配方所需键过滤注入。
+- 新增 `tests/test_security_hardening.py`（15 个用例）：API/MCP 不能靠 `confirm` 绕过、token 一次性/范围/过期、权限指纹失效、高风险必确认、内置适配器无 `exec_module`/裸 `urlopen`、AI 脱敏、云端账本验签/篡改/无签名降级、SSRF 混淆地址、Windows 命令拆分、webhook 迁移、内置开关/删除/清理 profile；测试总数 118。
+
 ## [2.3.1] - 2026-12-28
 
 ### CI / 跨平台修复

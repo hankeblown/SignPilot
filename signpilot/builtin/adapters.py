@@ -1,9 +1,12 @@
-"""内置本机客户端适配器：WorkBuddy、Trae CN、Qoder CN（读取本机登录态，无需手动复制 Cookie）。"""
-import importlib.util
+"""内置本机客户端适配器：WorkBuddy、Trae CN、Qoder CN（读取本机登录态，无需手动复制 Cookie）。
+
+安全约束（v2.4 加固）：
+- 所有 HTTP 请求都走禁重定向 opener（防止 3xx 把 Cookie/Token 带到未声明域名）；
+- 不再动态执行外部脚本（WorkBuddy 的 exec_module 路径已移除）；
+- 缺少登录态 / 登录失效统一抛 AdapterAuthError，由运行服务映射为 AUTH_EXPIRED。
+"""
 import json
 import os
-import socket
-import sys
 import time
 import urllib.error
 import urllib.request
@@ -16,6 +19,10 @@ from ..core.models import ALREADY, CLAIMED, FAILED, READY, SKIPPED, UNAVAILABLE,
 from .crypto import aes_cbc_decrypt, chromium_v10_decrypt, read_chromium_key
 
 
+class AdapterAuthError(RuntimeError):
+    """登录态缺失或已失效。"""
+
+
 @dataclass
 class TaskResult:
     """兼容 v1 适配器的轻量结果对象；由 BuiltinCapability 转换为 v2 的 Result。"""
@@ -26,7 +33,18 @@ class TaskResult:
     detail: str = ""
     extra: Optional[dict] = None
 
-_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+# 不走系统代理 + 不跟随重定向
+_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+
+def _open_no_redirect(req, timeout=20):
+    return _PROXY_OPENER.open(req, timeout=timeout)
 
 
 class LocalAdapterBase:
@@ -41,90 +59,33 @@ class LocalAdapterBase:
         # 避免云端尝试读取不存在的 Windows 客户端路径导致每次定时任务误报失败。
         self.enabled = (os.name == "nt")
 
-    def to_info(self):
-        from .models import RecipeInfo
-        return RecipeInfo(
-            recipe_id=self.recipe_id, name=self.name, description=self.description,
-            category=self.category, icon=self.icon, color=getattr(self, "color", ""),
-            source=self.source, kind=self.kind, version=self.version, enabled=self.enabled,
-            config_schema=self.config_schema, vault_schema=self.vault_schema,
-            points_value=getattr(self, "points_value", None), doc=self.doc,
-        )
-
 
 # ---------------------------------------------------------------- WorkBuddy
-WB_SCRIPT = os.path.join(os.path.expanduser("~"), ".workbuddy", "skills",
-                         "totorosir-workbuddy-score", "scripts", "buddy_station.py")
-_wb_module_cache = None
-
-
-def _wb_module(process_names=""):
-    global _wb_module_cache
-    names = (process_names or os.environ.get("WORKBUDDY_PROCESS_NAMES", "")).strip()
-    if "workbuddy-app" not in names.lower():
-        names = (names + ",WorkBuddy-app").strip(",")
-    os.environ["WORKBUDDY_PROCESS_NAMES"] = names
-    if _wb_module_cache is not None:
-        return _wb_module_cache
-    if not os.path.isfile(WB_SCRIPT):
-        raise RuntimeError("未找到 WorkBuddy 签到脚本（buddy_station.py），请确认已安装 WorkBuddy 积分助手 Skill")
-    spec = importlib.util.spec_from_file_location("sp_wb_station", WB_SCRIPT)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["sp_wb_station"] = mod
-    spec.loader.exec_module(mod)
-    _wb_module_cache = mod
-    return mod
-
-
 class WorkBuddyAdapter(LocalAdapterBase):
     recipe_id = "workbuddy"
     name = "WorkBuddy"
     description = "Buddy 加油站每日签到（本机自动读取登录态）"
     icon = "W"
     color = "#4f7cff"
-    doc = "读取本机 WorkBuddy 登录态（兼容 5.6.2+ 内存密钥加密）并调用官方签到接口。"
-    config_schema = [
-        {"key": "process_names", "label": "进程扫描名单", "type": "text", "default": "WorkBuddy-app"},
-    ]
+    doc = "读取本机 WorkBuddy 登录态并调用官方签到接口。"
+    config_schema = []
+
+    _DISABLED_MSG = (
+        "出于安全考虑，已禁用 WorkBuddy 适配器：旧版本会动态执行 ~/.workbuddy 下的外部脚本，"
+        "任何可写该路径的进程都能借此在 SignPilot 进程内执行代码。请改用网页版配方或登录小窗口。"
+    )
 
     def _auth(self, ctx):
-        pname = str(ctx.get("process_names", ""))
-        cache = getattr(self, "_cred_cache", None)
-        if cache and cache[1] == pname and time.time() - cache[0] < 180:
-            return _wb_module(pname), cache[2]
-        mod = _wb_module(pname)
-        path = mod.find_login_state()
-        if not path:
-            raise RuntimeError("未找到 WorkBuddy 登录态，请先登录客户端")
-        cred = mod.load_credentials(path)
-        self._cred_cache = (time.time(), pname, cred)
-        return mod, cred
+        raise RuntimeError(self._DISABLED_MSG)
 
     def run(self, ctx):
-        mod, (token, domain) = self._auth(ctx)
-        res = mod.do_checkin(domain, token)
-        action = res.get("action")
-        msg = res.get("message") or ""
-        if action == "checked_in":
-            r = TaskResult(CLAIMED, "签到成功", verified=False, detail=msg)
-            r.amount = res.get("credit") or res.get("credits")
-            return r
-        if action == "skipped" and res.get("already_checked_in"):
-            return TaskResult(ALREADY, msg or "今日已签到", verified=True)
-        return TaskResult(FAILED, msg or "签到失败")
+        raise RuntimeError(self._DISABLED_MSG)
 
     def status(self, ctx):
-        mod, (token, domain) = self._auth(ctx)
-        st = mod.fetch_status(domain, token)
-        if st.get("today_checked_in") is True:
-            return TaskResult(ALREADY, "今日已签到", verified=True)
-        return TaskResult(READY, "今日未签到，可领取")
+        raise RuntimeError(self._DISABLED_MSG)
 
     def verify(self, ctx, result):
-        mod, (token, domain) = self._auth(ctx)
-        ok = mod.fetch_status(domain, token).get("today_checked_in") is True
-        return TaskResult(CLAIMED if ok else FAILED,
-                          "已确认今日签到" if ok else "未确认今日签到", verified=ok)
+        raise RuntimeError(self._DISABLED_MSG)
 
 
 # ---------------------------------------------------------------- Trae CN
@@ -145,10 +106,12 @@ def _tra_post(path, headers, payload):
     req = urllib.request.Request(TRA_ENDPOINT + path, data=json.dumps(payload).encode("utf-8"),
                                  headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
+        with _open_no_redirect(req, timeout=20) as resp:
             return resp.status, json.loads(resp.read(1 << 20).decode("utf-8", "replace"))
     except urllib.error.HTTPError as exc:
         raw = exc.read(1 << 20)
+        if 300 <= exc.code < 400:
+            return exc.code, {"message": "目标返回重定向，已拒绝跟随（防止登录态外泄）"}
         try:
             return exc.code, json.loads(raw.decode("utf-8", "replace"))
         except Exception:
@@ -206,12 +169,12 @@ class TraeCNAdapter(LocalAdapterBase):
             if dev:
                 headers["x-device-id"] = dev
             return headers
-        raise RuntimeError("未找到 Trae CN 登录态，请先打开 Trae CN 并登录")
+        raise AdapterAuthError("未找到 Trae CN 登录态，请先打开 Trae CN 并登录")
 
     def _status(self, headers):
         code, body = _tra_post(TRA_STATUS, headers, {"req_source": 1})
         if code in (401, 402, 403):
-            raise RuntimeError("Trae CN 登录态已失效，请重新登录客户端")
+            raise AdapterAuthError("Trae CN 登录态已失效，请重新登录客户端")
         if code != 200:
             raise RuntimeError("Trae CN 状态查询失败 HTTP %d" % code)
         return body
@@ -271,10 +234,12 @@ def _qd_req(base, path, token, method="GET", body=None):
         h["Content-Type"] = "application/json"
     req = urllib.request.Request(base + path, data=data, headers=h, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
+        with _open_no_redirect(req, timeout=20) as resp:
             return resp.status, json.loads(resp.read(1 << 20).decode("utf-8", "replace"))
     except urllib.error.HTTPError as exc:
         raw = exc.read(1 << 20)
+        if 300 <= exc.code < 400:
+            return exc.code, {"message": "目标返回重定向，已拒绝跟随（防止登录态外泄）"}
         try:
             return exc.code, json.loads(raw.decode("utf-8", "replace"))
         except Exception:
@@ -294,11 +259,11 @@ class QoderCNAdapter(LocalAdapterBase):
         app_dir = os.path.join(os.environ.get("APPDATA") or "", "com.qodercn.app.stable")
         auth_path = os.path.join(app_dir, "auth.v1.dat")
         if not (os.path.isfile(auth_path) and os.path.isfile(os.path.join(app_dir, "Local State"))):
-            raise RuntimeError("未找到 Qoder CN 登录态，请先打开 Qoder CN 并登录")
+            raise AdapterAuthError("未找到 Qoder CN 登录态，请先打开 Qoder CN 并登录")
         key = read_chromium_key(app_dir)
         data = json.loads(chromium_v10_decrypt(open(auth_path, "rb").read(), key).decode("utf-8"))
         if not data.get("token"):
-            raise RuntimeError("Qoder CN 登录态缺少 token")
+            raise AdapterAuthError("Qoder CN 登录态缺少 token")
         return data["token"]
 
     def _campaigns(self, token):
@@ -310,7 +275,7 @@ class QoderCNAdapter(LocalAdapterBase):
                 last_err = str(exc)[:120]
                 continue
             if code in (401, 403):
-                raise RuntimeError("Qoder CN 登录态已失效，请重新登录")
+                raise AdapterAuthError("Qoder CN 登录态已失效，请重新登录")
             if code == 200 and isinstance(payload, dict):
                 items = []
                 for c in payload.get("campaigns") or []:
@@ -353,7 +318,7 @@ class QoderCNAdapter(LocalAdapterBase):
         except Exception as exc:
             code, payload = 0, {"error": str(exc)[:120]}
         if code in (401, 403):
-            raise RuntimeError("Qoder CN 登录态已失效")
+            raise AdapterAuthError("Qoder CN 登录态已失效")
         status = str(payload.get("status") or "").upper()
         failure = str(payload.get("failureCode") or "").upper()
         if failure == "ALREADY_CLAIMED" or (status == "CLAIMED" and payload.get("replayed")):
@@ -398,6 +363,8 @@ class BuiltinCapability:
     side_effects = ["claim"]
     config = {}
     version = "1.0"
+    permissions = {}
+    disabled_reason = ""
 
     def __init__(self, adapter):
         self.adapter = adapter
@@ -459,6 +426,7 @@ class BuiltinCapability:
             "runtime": "python", "risk": self.risk, "enabled": self.enabled,
             "points_value": self.points_value, "hosts": [], "secrets": [],
             "side_effects": self.side_effects, "source_path": "builtin",
+            "disabled_reason": self.disabled_reason,
         }
 
 

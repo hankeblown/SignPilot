@@ -2,6 +2,7 @@
 import datetime
 import os
 import re
+import secrets
 import shlex
 import subprocess
 import threading
@@ -63,9 +64,62 @@ class RunService:
         self.notifier = notifier
         self.active = False
         self._lock = threading.Lock()
+        self._query_lock = threading.Lock()
         self._cancel = threading.Event()
         self._log_lock = threading.Lock()
+        self._approvals = {}
+        self._approval_lock = threading.Lock()
         self.logs = deque(maxlen=300)
+
+    # ---------- 人工授权令牌（一次性、短时效、绑定能力与权限指纹） ----------
+    def issue_approval(self, ids=None, ttl: float = 180.0) -> dict:
+        caps = self.registry.list()
+        if ids:
+            wanted = set(str(x) for x in ids)
+            scoped = [c for c in caps if c.id in wanted]
+        else:
+            scoped = [c for c in caps if c.enabled]
+        token = secrets.token_urlsafe(24)
+        now = time.time()
+        entry = {
+            "ids": {c.id for c in scoped},
+            "hashes": {c.id: self.policy.permission_hash(c) for c in scoped},
+            "exp": now + float(ttl),
+            "issued_at": now,
+        }
+        with self._approval_lock:
+            for k in [k for k, v in self._approvals.items() if v["exp"] < now]:
+                self._approvals.pop(k, None)
+            self._approvals[token] = entry
+        self.ledger.audit("user", "approval.issue", ",".join(sorted(entry["ids"]))[:120], "ok", "人工通道签发一次性授权")
+        return {"ok": True, "token": token, "expires_in": int(ttl), "services": sorted(entry["ids"])}
+
+    def _consume_approval(self, token: str, ids=None):
+        token = (token or "").strip()
+        if not token:
+            raise PolicyError("缺少人工授权令牌")
+        now = time.time()
+        with self._approval_lock:
+            entry = self._approvals.pop(token, None)
+        if not entry or entry["exp"] < now:
+            raise PolicyError("授权令牌无效或已过期，请在控制台重新确认授权")
+        if ids is not None:
+            requested = set(str(x) for x in ids)
+            if not requested.issubset(entry["ids"]):
+                raise PolicyError("授权令牌范围不包含本次请求的能力")
+        return entry
+
+    def query_status_one(self, rid: str, timeout: float = 6.0) -> Result:
+        """公开的只读状态查询入口：不与领取并发执行，避免绕过 active 互斥。"""
+        cap = self.registry.get(rid)
+        if cap is None:
+            return Result(FAILED, "未找到该能力")
+        with self._query_lock:
+            if self.active:
+                return Result(SKIPPED, "正在执行领取任务，请稍后再查询状态")
+            if getattr(cap, "runtime", "") == "python":
+                return self._execute_builtin(cap, "status")
+            return self._execute_status(cap)
 
     # ---------- 日志 ----------
     def log(self, text: str, level: str = "info"):
@@ -179,6 +233,8 @@ class RunService:
         ctx = _Ctx(self.vault)
 
         def done(res: Result) -> Result:
+            res.message = redact(res.message, self.vault)
+            res.detail = redact(res.detail, self.vault)
             res.duration_ms = int((time.time() - t0) * 1000)
             return res
 
@@ -205,13 +261,27 @@ class RunService:
             return done(res)
         except Exception as exc:
             msg = redact(str(exc), self.vault)[:200]
-            code = E_AUTH if any(k in msg for k in ("登录", "未找到", "失效")) else E_NETWORK
+            try:
+                from ..builtin.adapters import AdapterAuthError
+                is_auth = isinstance(exc, AdapterAuthError)
+            except Exception:
+                is_auth = False
+            code = E_AUTH if is_auth else E_NETWORK
             return done(Result(FAILED, msg, error_code=code))
+
+    @staticmethod
+    def _split_command(command: str) -> list:
+        """跨平台命令拆分：Windows 保留反斜杠路径（posix=False）并去掉包裹引号。"""
+        cmd = str(command or "")
+        if os.name == "nt":
+            parts = shlex.split(cmd, posix=False)
+            return [p[1:-1] if len(p) >= 2 and p[0] == p[-1] and p[0] in ("'", '"') else p for p in parts]
+        return shlex.split(cmd, posix=True)
 
     def _execute_command(self, cap) -> Result:
         t0 = time.time()
         try:
-            argv = shlex.split(str(cap.raw.get("command") or ""))
+            argv = self._split_command(cap.raw.get("command") or "")
             if not argv:
                 return Result(FAILED, "command 能力缺少 command 字段", error_code=E_UNSUPPORTED)
             env = {"PATH": os.environ.get("PATH", ""), "SYSTEMROOT": os.environ.get("SYSTEMROOT", "")}
@@ -341,7 +411,22 @@ class RunService:
         }
 
     def run(self, ids=None, action: str = "claim", dry_run: bool = False,
-            confirm: bool = False, runner: str = "local") -> dict:
+            confirm: bool = False, runner: str = "local",
+            channel: str = "cli", approval_token: str = "") -> dict:
+        """执行批次。
+
+        人工确认规则：
+        - CLI 人类终端（channel="cli" 且 confirm=True）可直接确认；
+        - API / MCP 不接受 confirm 布尔值，必须携带控制台/桌面人工通道签发的一次性 approval_token；
+        - 定时/托盘/桌面自动运行不自动授权，未授权能力会被跳过并提示去控制台确认。
+        """
+        approval = None
+        if approval_token:
+            try:
+                approval = self._consume_approval(approval_token, ids)
+            except PolicyError as exc:
+                return {"ok": False, "message": str(exc)}
+        human_cli = (channel == "cli" and bool(confirm))
         with self._lock:
             if self.active:
                 return {"ok": False, "message": "已有任务正在运行，请稍候"}
@@ -358,6 +443,7 @@ class RunService:
             pre_results = []
             needs_confirmation = []
             runnable = []
+            approved_ids = set()
             for cap in selected:
                 ok, reason = self.policy.check_capability(cap, runner)
                 if not ok:
@@ -370,8 +456,18 @@ class RunService:
                     if missing:
                         pre_results.append((cap, Result(SKIPPED, "缺少密钥：" + ", ".join(missing) + "（请先填入保险箱）")))
                         continue
-                if (action == "claim" and not dry_run and not confirm
-                        and self.policy.needs_confirmation(cap, self.ledger.has_consent(cap.id))):
+                phash = self.policy.permission_hash(cap)
+                granted = self.ledger.has_consent(cap.id, phash)
+                approved_this = bool(
+                    approval is not None
+                    and cap.id in approval["ids"]
+                    and approval["hashes"].get(cap.id) == phash
+                )
+                if approved_this:
+                    approved_ids.add(cap.id)
+                if (action == "claim" and not dry_run
+                        and not human_cli and not approved_this
+                        and self.policy.needs_confirmation(cap, granted)):
                     needs_confirmation.append(self.policy.summary(cap))
                     continue
                 runnable.append(cap)
@@ -384,10 +480,13 @@ class RunService:
                     "results": [self._result_item(c, r) for c, r in pre_results],
                 }
 
-            if confirm and action == "claim":
+            if action == "claim" and (human_cli or approved_ids):
                 for cap in runnable:
+                    if not (human_cli or cap.id in approved_ids):
+                        continue
                     self.ledger.grant_consent(cap.id, self.policy.summary(cap))
-                    self.ledger.audit("user", "consent.grant", cap.id, "ok", "用户确认授权")
+                    detail = "用户确认授权（CLI 人工确认）" if human_cli else "人工通道一次性授权令牌"
+                    self.ledger.audit("user", "consent.grant", cap.id, "ok", detail)
 
             self.log(f"开始{'领取' if action == 'claim' else '状态查询'}：{len(runnable)} 个能力")
             executed = []
@@ -424,12 +523,17 @@ class RunService:
             }
             if action == "claim" and final_results:
                 try:
-                    payload["notification"] = self.notifier.notify(final_results)
+                    note = self.notifier.notify(final_results)
+                    payload["notification"] = note
+                    if note.get("error"):
+                        self.log(f"通知发送失败：{note.get('error')}", "warn")
                 except Exception as exc:
                     payload["notification"] = {"sent": False, "error": str(exc)[:120]}
+                    self.log(f"通知发送失败：{str(exc)[:120]}", "warn")
             if needs_confirmation and not runnable and not final_results:
                 payload["ok"] = False
                 payload["message"] = "需要用户确认授权后才能执行"
+                payload["approval_hint"] = "请在 SignPilot 控制台点击确认授权（API 需先调用 /api/approval/issue 获取一次性令牌）；CLI 可使用 --yes"
             return payload
         finally:
             with self._lock:

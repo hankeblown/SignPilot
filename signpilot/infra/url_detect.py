@@ -32,12 +32,17 @@ KEYWORD_PATH_RE = re.compile(
 )
 SIGN_WORDS = ("签到", "已签", "积分", "打卡", "领取", "sign", "checkin", "check_in", "checked_in", "credit", "point", "reward")
 COMMON_CANDIDATES = [
-    "/api/sign", "/api/checkin", "/api/check_in", "/api/user/sign", "/api/user/checkin",
-    "/api/user/signin", "/api/user/check_in", "/api/v1/sign", "/api/v1/checkin", "/api/v1/user/sign",
-    "/api/mission/daily", "/api/task/sign", "/api/activity/sign", "/api/attendance/sign",
-    "/mission/daily", "/user/sign", "/user/checkin", "/sign", "/checkin", "/api/credits/sign",
-    "/api/points/sign", "/api/daily/checkin", "/api/signin", "/api/doSign",
+    "/api/sign", "/api/checkin", "/api/user/sign", "/api/user/checkin",
+    "/api/mission/daily", "/api/credits/sign", "/user/sign", "/sign",
+    "/api/signin", "/api/doSign",
 ]
+# 写操作路径：不再发送 GET 探测（部分站点 GET 签到接口本身就是签到动作，会被视为扫描器）
+WRITE_PATH_RE = re.compile(
+    r"(claim|checkin|check_in|signin|sign[_-]?in|dosign|/sign(?:$|[/?])|clockin|clock-in|attend|redeem|receive|draw)",
+    re.I,
+)
+MAX_CANDIDATES = 10
+MAX_WRITE_CANDIDATES = 4
 STATIC_SUFFIX = (".js", ".css", ".png", ".jpg", ".svg", ".woff", ".woff2", ".gif", ".ico", ".map", ".json")
 _UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 
@@ -295,26 +300,32 @@ def detect_signin(runtime, raw_url: str, name_hint: str = "", cookie_override: s
             except Exception:
                 pass
 
-    candidates = []
-    for c in sorted(found_paths):
-        if c not in candidates:
-            candidates.append(c)
+    found_sorted = sorted(found_paths)
     seg1 = (p.path.strip("/").split("/") or [""])[0]
     extra = list(COMMON_CANDIDATES)
     if seg1 and len(seg1) < 20:
         extra = [f"/{seg1}/sign", f"/{seg1}/checkin", f"/api/{seg1}/sign", f"/api/{seg1}/checkin"] + extra
-    for c in extra:
-        if c not in candidates:
-            candidates.append(c)
-    candidates = candidates[:36]
+    all_candidates = []
+    for c in found_sorted + extra:
+        if c not in all_candidates:
+            all_candidates.append(c)
+    # 写操作路径只保留少量 POST 候选（不发送 GET 探测）；其余名额留给可安全 GET 探测的路径
+    write_list = [c for c in all_candidates if WRITE_PATH_RE.search(c)][:MAX_WRITE_CANDIDATES]
+    read_list = [c for c in all_candidates if not WRITE_PATH_RE.search(c)][:MAX_CANDIDATES - len(write_list)]
+    candidates = write_list + read_list
 
     html_fp = html[:2000]
 
     def probe(path):
+        # 写操作路径不发送 GET 探测，只作为 POST 候选交给用户复核
+        if WRITE_PATH_RE.search(path):
+            score = 40 if path in found_paths else 25
+            return {"path": path, "get_code": 0, "is_json": False, "score": score, "method": "POST",
+                    "sample": "", "obj": None, "unprobed": True}
         full = origin + path
         code, txt, obj = fetch(full, {"Accept": "application/json, text/plain, */*", "Referer": url}, 6)
         info = {"path": path, "get_code": code, "is_json": obj is not None, "score": 0, "method": "GET",
-                "sample": txt[:300], "obj": obj}
+                "sample": txt[:300], "obj": obj, "unprobed": False}
         search_text = txt
         if obj is not None:
             try:
@@ -323,25 +334,30 @@ def detect_signin(runtime, raw_url: str, name_hint: str = "", cookie_override: s
                 pass
         low = search_text.lower()
         has_word = any(w in low for w in SIGN_WORDS)
-        if obj is not None:
+        if obj is not None and 200 <= code < 300:
             info["score"] += 45
             if has_word:
                 info["score"] += 25
-            if code in (401, 403):
-                info["score"] = max(0, info["score"] - 20)
+            # 明显是账户信息/余额接口（返回 points/balance 但没有签到字段）时降权，避免误判为签到接口
+            if isinstance(obj, dict):
+                keys_low = {str(k).lower() for k in obj.keys()}
+                data_obj = obj.get("data") if isinstance(obj.get("data"), dict) else {}
+                keys_low |= {str(k).lower() for k in data_obj.keys()}
+                balance_like = bool(keys_low & {"points", "point", "balance", "credits", "score", "gold", "coin"})
+                sign_like = bool(keys_low & {"checked_in", "signed", "is_sign", "checked", "today_checked_in", "checkin", "sign_in", "signed_today"})
+                if balance_like and not sign_like:
+                    info["score"] -= 40
+        elif obj is not None and code in (401, 403):
+            info["score"] += 10
         elif code == 405:
             info["score"] += 35
             info["method"] = "POST"
         elif code == 200 and "text/html" in txt[:200].lower() and txt[:2000] != html_fp and has_word:
             info["score"] += 8
-        if info["method"] != "POST" and code in (200, 400, 401, 403, 405, 409):
-            # 只有 GET 不是 JSON（或明确 405）且路径像写操作时，才推断为 POST
-            if obj is None and any(k in path.lower() for k in ("claim", "checkin", "sign", "clockin", "attend", "dosign")):
-                info["method"] = "POST"
         return info
 
     scored = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         futs = [pool.submit(probe, path) for path in candidates]
         for fut in concurrent.futures.as_completed(futs):
             try:
@@ -365,12 +381,18 @@ def detect_signin(runtime, raw_url: str, name_hint: str = "", cookie_override: s
             continue
         yaml_text = yamlutil.dump_yaml(manifest)
         note = f"HTTP {info['get_code']} · 评分 {info['score']} · 方法 {info['method']}"
+        if info.get("unprobed"):
+            note = f"未发送探测（写操作候选）· 方法 POST"
         if info["method"] == "POST":
             note += "（写操作，保存后建议先 dry-run 再领取）"
         options.append({
             "index": idx, "path": info["path"], "method": info["method"], "score": info["score"],
             "note": note, "sample": _mask_sample(info["sample"], cookie),
             "yaml": yaml_text, "spec_id": slug, "manifest": manifest,
+            "warnings": [
+                "默认断言仅按 HTTP 200 判定成功，请补充业务码断言（assert.success.field/equals）",
+                "未配置二次核验，金额只会记为估算值",
+            ],
         })
 
     token = ""
@@ -389,6 +411,9 @@ def detect_signin(runtime, raw_url: str, name_hint: str = "", cookie_override: s
         msg = "找到了疑似接口，但没读到该站 Cookie：请先在本机浏览器登录该网站，或用「登录小窗口」再试一次。"
     elif ck_info["count"]:
         msg = "已拿到登录信息，但没自动找到明显的签到接口；建议展开手动 cURL 导入。"
+    elif ck_info.get("v20_skipped"):
+        msg = ("检测到该站 Cookie 使用了新版浏览器 v20 加密，无法从本机浏览器读取。"
+               "请点击「登录小窗口」在该窗口内登录后自动抓取。")
     else:
         msg = "还没拿到这个网站的登录信息。点「登录小窗口」扫码登录后会自动继续检测。"
     return {

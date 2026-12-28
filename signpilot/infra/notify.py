@@ -125,7 +125,10 @@ class Notifier:
         error = ""
         if hook:
             try:
-                sent[ntype] = self._send_webhook(hook, ntype, title, body)
+                ok_send = self._send_webhook(hook, ntype, title, body)
+                sent[ntype] = ok_send
+                if not ok_send:
+                    error = f"{ntype} 推送失败：请检查 Webhook / Key 是否正确或是否被限流"
             except Exception as exc:
                 sent[ntype] = False
                 error = str(exc)[:120]

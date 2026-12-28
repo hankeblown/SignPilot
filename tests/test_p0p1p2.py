@@ -45,7 +45,8 @@ class TestLiveDemoAndSecurity(RuntimeCase):
             self.assertEqual(rep["today_real"], DEMO_CREDITS + DEMO_READ_CREDITS)
             self.assertTrue(rep["chain"]["ok"])
             self.assertGreaterEqual(rep["heal"]["applied"], 1)
-            self.assertEqual(rep["heal"]["success_rate"], 100.0)
+            self.assertEqual(rep["heal"]["apply_rate"], 100.0)
+            self.assertIsNone(rep["heal"]["success_rate"])
 
             code, body = http_post(base + "/api/security/demo", {}, auth)
             sec = json.loads(body)

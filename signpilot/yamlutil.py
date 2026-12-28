@@ -340,14 +340,5 @@ def dump_yaml(obj, indent: int = 0) -> str:
 
 
 def load_yaml(text: str):
-    """优先使用 PyYAML（若环境已安装），否则回退到内置解析器。"""
-    try:
-        import yaml  # type: ignore
-    except Exception:
-        yaml = None
-    if yaml is not None:
-        try:
-            return yaml.safe_load(text)
-        except Exception:
-            pass
+    """始终使用内置解析器，保证不同机器上的解析语义完全一致（true/false 才是布尔值）。"""
     return parse_text(text)

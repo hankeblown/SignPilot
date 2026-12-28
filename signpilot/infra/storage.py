@@ -4,7 +4,30 @@ import sqlite3
 import threading
 from contextlib import contextmanager
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+
+# 迁移目标：每张表必须存在的列；旧库缺列时自动 ALTER TABLE 补齐（只增不减，幂等）
+_EXPECTED_COLUMNS = {
+    "runs": [
+        ("runner", "TEXT DEFAULT 'local'"),
+        ("idempotency_key", "TEXT"),
+        ("prev_hash", "TEXT"),
+        ("receipt_hash", "TEXT"),
+        ("signature", "TEXT"),
+        ("duration_ms", "INTEGER DEFAULT 0"),
+        ("detail", "TEXT DEFAULT ''"),
+    ],
+    "audits": [
+        ("actor", "TEXT"),
+        ("target", "TEXT"),
+        ("result", "TEXT"),
+        ("detail", "TEXT"),
+    ],
+    "consents": [
+        ("scopes", "TEXT"),
+        ("granted_at", "TEXT"),
+    ],
+}
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS runs(
@@ -76,10 +99,38 @@ class Storage:
     def _init(self):
         with self.connect() as conn:
             conn.executescript(_DDL)
+            self._migrate(conn)
+
+    def _migrate(self, conn):
+        """读取并推进 schema_version；旧库按列清单幂等补列。"""
+        row = conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+        try:
+            current = int(row["value"]) if row else 0
+        except Exception:
+            current = 0
+        for table, cols in _EXPECTED_COLUMNS.items():
+            try:
+                existing = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+            except Exception:
+                existing = set()
+            for name, decl in cols:
+                if name not in existing:
+                    try:
+                        conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+                    except Exception:
+                        pass
+        if current < SCHEMA_VERSION:
             conn.execute(
-                "INSERT OR IGNORE INTO meta(key, value) VALUES('schema_version', ?)",
+                "INSERT INTO meta(key, value) VALUES('schema_version', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                 (str(SCHEMA_VERSION),),
             )
+
+    def schema_version(self) -> int:
+        try:
+            return int(self.meta_get("schema_version", "0") or 0)
+        except Exception:
+            return 0
 
     def meta_get(self, key: str, default: str = "") -> str:
         with self.connect() as conn:

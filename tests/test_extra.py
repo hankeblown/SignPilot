@@ -195,14 +195,25 @@ class TestCloudLedger(RuntimeCase):
         ]
         res = self.rt.ledger.import_cloud_rows(rows)
         self.assertEqual(res["inserted"], 3)
+        self.assertFalse(res["trusted"])
+        self.assertEqual(res["downgraded"], 2)
         res2 = self.rt.ledger.import_cloud_rows(rows)
         self.assertEqual(res2["inserted"], 0)
         self.assertEqual(res2["skipped"], 3)
         self.assertTrue(self.rt.ledger.verify_chain()["ok"])
+        # 未验签导入：真实到账必须为 0（只保留估算值）
         rep = self.rt.ledger.report(30)
-        self.assertGreaterEqual(rep["total_real"], 20)
+        self.assertEqual(rep["total_real"], 0)
         recent = self.rt.ledger.recent(10)
-        self.assertTrue(any(r["runner"] == "cloud" for r in recent))
+        self.assertTrue(any(r["runner"] == "cloud-unverified" for r in recent))
+        # 显式 trusted=True 才计入真实到账
+        res3 = self.rt.ledger.import_cloud_rows([
+            {"ts": "2026-12-27 09:00:00", "service_id": "trusted_svc", "service_name": "Trusted",
+             "action": "claim", "status": "CLAIMED", "amount_real": 30, "amount_estimated": 0,
+             "verified": True, "message": "ok", "runner": "cloud"}
+        ], trusted=True)
+        self.assertEqual(res3["inserted"], 1)
+        self.assertGreaterEqual(self.rt.ledger.report(30)["total_real"], 30)
 
     def test_cli_ledger_out_and_import_ledger(self):
         home1 = tempfile.mkdtemp(prefix="sp_cli_home1_")

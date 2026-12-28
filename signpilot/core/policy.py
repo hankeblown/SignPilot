@@ -1,5 +1,8 @@
 """策略引擎：域名/方法白名单、SSRF 防护、密钥 ACL、runtime 约束与确认策略。"""
+import hashlib
 import ipaddress
+import json
+import re
 from typing import Tuple
 from urllib.parse import urlparse
 
@@ -8,14 +11,78 @@ from .manifest import Capability
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 
-def is_private_ip(host: str) -> bool:
+def _parse_ip_literal(host: str):
+    """解析 IP 字面量及其混淆写法：十进制整数、十六进制、八进制、127.1 这类简写。"""
+    h = (host or "").strip().strip("[]").rstrip(".").lower()
+    if not h:
+        return None
+    # 去掉 IPv6 zone id
+    if "%" in h:
+        h = h.split("%", 1)[0]
+    # 纯十进制整数（如 2130706433 = 127.0.0.1）
+    if re.fullmatch(r"\d+", h):
+        try:
+            n = int(h)
+            if 0 <= n <= 0xFFFFFFFF:
+                return ipaddress.ip_address(n)
+        except Exception:
+            return None
+    # 十六进制（0x7f000001）或八进制（0177.0.0.1）
+    if h.startswith("0x") or re.fullmatch(r"0x[0-9a-f]+", h):
+        try:
+            return ipaddress.ip_address(int(h, 16))
+        except Exception:
+            return None
+    # 简写 IPv4：127.1 / 0177.0.0.1 / 127.0.1
+    if re.fullmatch(r"[0-9a-fx.]+", h) and "." in h:
+        parts = h.split(".")
+        if 1 <= len(parts) <= 4:
+            try:
+                vals = []
+                for p in parts:
+                    if p.startswith("0x"):
+                        vals.append(int(p, 16))
+                    elif len(p) > 1 and p.startswith("0") and p.isdigit():
+                        vals.append(int(p, 8))
+                    else:
+                        vals.append(int(p, 10))
+                if len(vals) == 1:
+                    return ipaddress.ip_address(vals[0])
+                if len(vals) == 2:
+                    return ipaddress.ip_address((vals[0] << 24) | (vals[1] & 0xFFFFFF))
+                if len(vals) == 3:
+                    return ipaddress.ip_address((vals[0] << 24) | (vals[1] << 16) | (vals[2] & 0xFFFF))
+                return ipaddress.ip_address((vals[0] << 24) | (vals[1] << 16) | (vals[2] << 8) | (vals[3] & 0xFF))
+            except Exception:
+                pass
     try:
-        ip = ipaddress.ip_address(host.strip("[]"))
+        return ipaddress.ip_address(h)
     except ValueError:
+        return None
+
+
+def is_private_ip(host: str) -> bool:
+    ip = _parse_ip_literal(host)
+    if ip is None:
         return False
     return bool(
-        ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_unspecified or ip.is_multicast
+        ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+        or ip.is_unspecified or ip.is_multicast
     )
+
+
+def _is_local_like(host: str) -> bool:
+    h = (host or "").strip().strip("[]").rstrip(".").lower()
+    if h in LOCAL_HOSTS or h.endswith(".localhost") or h.endswith(".local"):
+        return True
+    ip = _parse_ip_literal(h)
+    if ip is not None:
+        return bool(
+            ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+            or ip.is_unspecified or ip.is_multicast
+        )
+    # 127.x 前缀兜底
+    return h.startswith("127.")
 
 
 class PolicyEngine:
@@ -45,27 +112,21 @@ class PolicyEngine:
         method = (method or "GET").upper()
         p = urlparse(url or "")
         scheme = (p.scheme or "").lower()
-        host = (p.hostname or "").lower()
+        host = (p.hostname or "").lower().rstrip(".")
         if scheme not in ("http", "https"):
             return False, "仅允许 http/https 协议"
         if not host:
             return False, "URL 缺少主机名"
 
-        local_like = host in LOCAL_HOSTS or is_private_ip(host)
+        local_like = _is_local_like(host)
         if local_like:
             if not cap.allow_local:
                 return False, f"目标主机 {host} 属于本地/内网地址，已拦截（SSRF 防护）"
-            if scheme == "http" and host not in LOCAL_HOSTS:
-                # 内网 IP 也允许 http（自托管场景），但必须显式 allow_local
-                pass
         else:
             if scheme != "https":
                 return False, "生产请求必须使用 HTTPS"
-            # 粗粒度拦截十进制/八进制混淆形式的本地地址
-            if host.endswith(".localhost") or host.startswith("127."):
-                return False, f"目标主机 {host} 属于本地地址，已拦截（SSRF 防护）"
 
-        if host not in cap.hosts:
+        if host not in [h.rstrip(".") for h in cap.hosts]:
             return False, f"目标主机 {host} 不在能力声明的 hosts 白名单中"
         if method not in cap.methods:
             return False, f"请求方法 {method} 不在能力声明的方法白名单中"
@@ -77,12 +138,31 @@ class PolicyEngine:
             return False, f"能力 {cap.id} 未在 permissions.secrets 中声明密钥 {key}"
         return True, ""
 
+    # ---------- 授权指纹 ----------
+    def permission_hash(self, cap: Capability) -> str:
+        """把能力的关键权限与目标绑定成指纹；自愈改 URL / hosts / 密钥后旧授权自动失效。"""
+        raw = cap.raw
+        req = raw.get("request") if isinstance(raw.get("request"), dict) else {}
+        verify = raw.get("verify") if isinstance(raw.get("verify"), dict) else {}
+        vreq = verify.get("request") if isinstance(verify.get("request"), dict) else {}
+        sr = raw.get("status_request") if isinstance(raw.get("status_request"), dict) else {}
+        canonical = {
+            "runtime": cap.runtime,
+            "risk": cap.risk,
+            "trust": cap.trust,
+            "permissions": getattr(cap, "permissions", {}),
+            "request": {"method": str(req.get("method") or "").upper(), "url": str(req.get("url") or "")},
+            "verify": {"method": str(vreq.get("method") or "").upper(), "url": str(vreq.get("url") or "")},
+            "status_request": {"method": str(sr.get("method") or "").upper(), "url": str(sr.get("url") or "")},
+            "command": str(raw.get("command") or ""),
+        }
+        blob = json.dumps(canonical, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
     # ---------- 确认策略 ----------
     def needs_confirmation(self, cap: Capability, consent_granted: bool) -> bool:
         if cap.risk == "high":
-            return True
-        if cap.runtime == "python" and cap.trust == "builtin":
-            return False  # 本机内置适配器只读本机登录态，无需额外授权
+            return True  # 高风险每次都要确认
         if consent_granted:
             return False
         return True
@@ -106,5 +186,6 @@ class PolicyEngine:
             "secrets": cap.secrets,
             "side_effects": cap.side_effects,
             "urls": urls,
+            "permission_hash": self.permission_hash(cap),
             "note": "确认后，代理将按以上范围访问你的账户并执行动作；可随时在授权中心撤销。",
         }

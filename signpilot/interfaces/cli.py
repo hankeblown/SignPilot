@@ -242,13 +242,15 @@ def cmd_vault(args):
     return 0
 
 
-def _write_ledger_export(path: str, res: dict) -> str:
+def _write_ledger_export(path: str, res: dict, signing_key: str = "") -> str:
     """把本次运行结果导出为云端账本 JSON（供桌面端 import-ledger 回传合并）。"""
     now = time.strftime("%Y-%m-%d %H:%M:%S")
+    date_s = time.strftime("%Y-%m-%d")
     rows = []
     for item in res.get("results") or []:
         rows.append({
             "ts": now,
+            "date": date_s,
             "service_id": item.get("service_id") or "",
             "service_name": item.get("name") or item.get("service_id") or "",
             "action": item.get("action") or "claim",
@@ -264,8 +266,16 @@ def _write_ledger_export(path: str, res: dict) -> str:
     parent = os.path.dirname(out_path)
     if parent:
         os.makedirs(parent, exist_ok=True)
+    payload = {"app": "SignPilot", "version": __version__, "exported_at": now, "runs": rows}
+    key = str(signing_key or "").strip()
+    if key:
+        import hashlib
+        import hmac
+        blob = json.dumps(rows, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        payload["signature"] = hmac.new(key.encode("utf-8"), blob.encode("utf-8"), hashlib.sha256).hexdigest()
+        payload["sig_alg"] = "HMAC-SHA256"
     with open(out_path, "w", encoding="utf-8") as fh:
-        json.dump({"app": "SignPilot", "version": __version__, "exported_at": now, "runs": rows}, fh, ensure_ascii=False, indent=2)
+        json.dump(payload, fh, ensure_ascii=False, indent=2)
     return out_path
 
 
@@ -273,10 +283,11 @@ def cmd_import_ledger(args):
     rt = _rt(args)
     path = args.path
     if path.startswith(("http://", "https://")):
-        import urllib.request
         try:
-            with urllib.request.urlopen(path, timeout=20) as resp:
-                data = json.loads(resp.read(5 * 1024 * 1024).decode("utf-8"))
+            r = rt.http.request("GET", path, timeout=20)
+            if not (200 <= r.status < 300):
+                raise ValueError(f"HTTP {r.status}")
+            data = json.loads(r.text)
         except Exception as exc:
             print(f"下载云端账本失败：{exc}", file=sys.stderr)
             return 1
@@ -291,12 +302,19 @@ def cmd_import_ledger(args):
     if not isinstance(rows, list):
         print("云端账本格式不正确（需要 {runs: [...]} 或数组）", file=sys.stderr)
         return 1
-    res = rt.ledger.import_cloud_rows(rows)
-    rt.ledger.audit("user", "ledger.import_cloud", path[:120], "ok", f"inserted={res['inserted']} skipped={res['skipped']}")
+    signature = str(data.get("signature") or "") if isinstance(data, dict) else ""
+    key = rt.ledger.cloud_ledger_key()
+    trusted = bool(signature) and rt.ledger.verify_export(rows, signature, key)
+    res = rt.ledger.import_cloud_rows(rows, trusted=trusted)
+    res["verified"] = trusted
+    rt.ledger.audit("user", "ledger.import_cloud", path[:120], "ok",
+                    f"inserted={res['inserted']} skipped={res['skipped']} trusted={trusted}")
     if args.json:
         _print_json(res)
     else:
         print(f"云端账本已导入：新增 {res['inserted']} 条，跳过重复 {res['skipped']} 条")
+        if not trusted:
+            print("提示：该账本未通过签名校验，已按未验签降级导入（verified=False、真实到账清零）。")
     return 0
 
 
@@ -307,7 +325,7 @@ def cmd_run(args):
     out_path = getattr(args, "ledger_out", "") or os.environ.get("SIGNPILOT_LEDGER_OUT") or ""
     if out_path and not args.dry_run:
         try:
-            res["ledger_out"] = _write_ledger_export(out_path, res)
+            res["ledger_out"] = _write_ledger_export(out_path, res, signing_key=rt.ledger.cloud_ledger_key())
         except Exception as exc:
             res["ledger_out_error"] = str(exc)[:160]
     if args.json:

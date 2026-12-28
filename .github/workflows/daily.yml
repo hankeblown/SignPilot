@@ -27,12 +27,37 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Collect required secrets only
+        env:
+          # 仅在本地步骤里读取仓库 Secrets，随后只把配方真正需要的键写入 GITHUB_ENV，
+          # 避免把 PYPI_API_TOKEN 等无关 Secret 注入到签到进程。
+          SECRETS_JSON: ${{ toJSON(secrets) }}
+        run: |
+          python - <<'PY'
+          import glob, json, os, re
+          need = {"SIGNPILOT_SECRET_NOTIFY_WEBHOOK", "SIGNPILOT_SECRET_AI_KEY", "SIGNPILOT_SECRET_CLOUD_LEDGER_KEY"}
+          for pat in ("my_recipes/*.yaml", "my_recipes/*.yml", "my_recipes/**/*.yaml", "my_recipes/**/*.yml"):
+              for f in glob.glob(pat, recursive=True):
+                  try:
+                      text = open(f, encoding="utf-8").read()
+                  except Exception:
+                      continue
+                  for m in re.finditer(r"\{\{\s*vault\.([A-Za-z0-9_.\-]+)\s*\}\}", text):
+                      need.add("SIGNPILOT_SECRET_" + re.sub(r"[^A-Za-z0-9]", "_", m.group(1)).upper())
+          data = json.loads(os.environ.get("SECRETS_JSON") or "{}")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as fh:
+              for k, v in data.items():
+                  if not isinstance(v, str) or not v:
+                      continue
+                  nk = k if k.startswith("SIGNPILOT_SECRET_") else "SIGNPILOT_SECRET_" + re.sub(r"[^A-Za-z0-9]", "_", k).upper()
+                  if nk in need:
+                      fh.write(nk + "=" + v.replace("\n", " ") + "\n")
+          PY
+
       - name: Run SignPilot cloud check-in
         env:
           NOTIFY_MODE: ${{ vars.NOTIFY_MODE || 'on_fail' }}
-          # 自动把仓库 Secrets 注入为 SIGNPILOT_SECRET_<KEY> 环境变量：
-          # 例如 Secrets 里添加 MYSITE_COOKIE，会自动匹配配方中的 {{vault.mysite.cookie}}
-          SECRETS_JSON: ${{ toJSON(secrets) }}
+          TZ: Asia/Shanghai
         run: python -m signpilot --home .signpilot-cloud run --yes --json --ledger-out .signpilot-cloud/ledger-export.json
 
       - name: Upload cloud ledger artifact
@@ -43,18 +68,20 @@ jobs:
           path: .signpilot-cloud/ledger-export.json
           if-no-files-found: ignore
 
-      - name: Commit cloud ledger snapshot (for desktop import)
+      - name: Commit cloud ledger snapshot (dedicated branch, not master)
         if: always()
         run: |
           if [ -f .signpilot-cloud/ledger-export.json ]; then
-            mkdir -p cloud-ledger
-            cp .signpilot-cloud/ledger-export.json cloud-ledger/latest.json
             git config user.name "signpilot-bot"
             git config user.email "signpilot-bot@users.noreply.github.com"
-            git add cloud-ledger/latest.json
+            git checkout --orphan cloud-ledger-tmp 2>/dev/null || git checkout cloud-ledger-tmp
+            git rm -rf --cached . >/dev/null 2>&1 || true
+            mkdir -p cloud-ledger
+            cp .signpilot-cloud/ledger-export.json cloud-ledger/latest.json
+            git add -f cloud-ledger/latest.json
             if ! git diff --cached --quiet; then
-              git commit -m "chore: update cloud ledger $(date -u +%F)"
-              git push
+              git commit -m "chore: update cloud ledger $(TZ=Asia/Shanghai date +%F)"
+              git push -f origin HEAD:cloud-ledger
             fi
           fi
 

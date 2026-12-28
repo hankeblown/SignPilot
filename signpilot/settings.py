@@ -24,6 +24,7 @@ DEFAULTS = {
     "points_per_yuan": 100,
     "monthly_cost": 0,
     "cloud_ledger_url": "",
+    "disabled_builtins": [],        # 被用户停用的内置适配器 id 列表
 }
 
 
@@ -31,8 +32,19 @@ class Settings:
     def __init__(self, path: str):
         self.path = str(path)
         self._lock = threading.RLock()
+        self._cache = None
+        self._cache_mtime = None
+
+    def _mtime(self):
+        try:
+            return os.path.getmtime(self.path)
+        except Exception:
+            return None
 
     def load(self) -> dict:
+        mtime = self._mtime()
+        if self._cache is not None and mtime == self._cache_mtime:
+            return dict(self._cache)
         data = dict(DEFAULTS)
         try:
             if os.path.isfile(self.path):
@@ -44,7 +56,9 @@ class Settings:
                             data[k] = saved[k]
         except Exception:
             pass
-        return data
+        self._cache = data
+        self._cache_mtime = mtime
+        return dict(data)
 
     def get(self, key: str, default=None):
         return self.load().get(key, default)
@@ -60,4 +74,6 @@ class Settings:
             with open(tmp, "w", encoding="utf-8") as fh:
                 json.dump(data, fh, ensure_ascii=False, indent=2)
             os.replace(tmp, self.path)
+            self._cache = data
+            self._cache_mtime = self._mtime()
             return data

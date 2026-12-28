@@ -1,9 +1,12 @@
 """证据层：回执哈希链、签名、幂等去重、真实/估算收益口径、审计与授权。"""
+import copy
 import datetime
 import hashlib
 import hmac
 import json
+import os
 import secrets
+import time
 import uuid
 from typing import List, Optional
 
@@ -17,6 +20,11 @@ class LedgerService:
         self.storage = storage
         self.vault = vault
         self.settings = settings
+        self._report_cache = {}
+        self._report_ttl = 4.0
+
+    def _invalidate_report(self):
+        self._report_cache.clear()
 
     # ---------- 签名密钥 ----------
     def _signing_key(self) -> str:
@@ -75,13 +83,49 @@ class LedgerService:
                 "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                 (receipt_hash,),
             )
+        self._invalidate_report()
         return run_id
 
+    # ---------- 云端账本签名 ----------
+    @staticmethod
+    def _rows_blob(rows: list) -> str:
+        return json.dumps(rows or [], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+    def sign_export(self, rows: list, key: str = "") -> str:
+        """用云端账本密钥对导出的 rows 做 HMAC-SHA256 签名。"""
+        k = str(key or "").strip()
+        if not k:
+            return ""
+        return hmac.new(k.encode("utf-8"), self._rows_blob(rows).encode("utf-8"), hashlib.sha256).hexdigest()
+
+    def verify_export(self, rows: list, signature: str, key: str = "") -> bool:
+        k = str(key or "").strip()
+        if not k or not signature:
+            return False
+        expected = self.sign_export(rows, k)
+        return hmac.compare_digest(expected, str(signature).strip())
+
+    def cloud_ledger_key(self) -> str:
+        """云端账本签名密钥：优先 Vault（cloud.ledger_key），其次环境变量。"""
+        try:
+            k = self.vault.get("cloud.ledger_key", "")
+        except Exception:
+            k = ""
+        if not k:
+            k = os.environ.get("SIGNPILOT_CLOUD_LEDGER_KEY") or os.environ.get("SIGNPILOT_SECRET_CLOUD_LEDGER_KEY", "")
+        return str(k or "").strip()
+
     # ---------- 云端账本回传 ----------
-    def import_cloud_rows(self, rows: list) -> dict:
-        """导入云端账本（JSON 数组）：幂等去重、纳入本地哈希链、可被报告与热力图统计。"""
+    def import_cloud_rows(self, rows: list, trusted: bool = False) -> dict:
+        """导入云端账本（JSON 数组）：幂等去重、纳入本地哈希链。
+
+        安全：默认不信任外部账本（trusted=False）——强制 verified=False、amount_real=0，
+        只保留估算值并打上 [未验签] 标记，避免伪造 JSON 刷高“真实到账”。
+        只有调用方完成 HMAC 验签后才可传 trusted=True。
+        """
         inserted = 0
         skipped = 0
+        downgraded = 0
         today_s = datetime.date.today().isoformat()
         now_s = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         valid_status = {CLAIMED, ALREADY, FAILED, "READY", "DONE", "UNVERIFIED", SKIPPED}
@@ -99,10 +143,21 @@ class LedgerService:
                 ts = str(raw.get("ts") or "").strip()[:19] or now_s
                 try:
                     datetime.datetime.strptime(ts, "%Y-%m-%d %H:%M:%S")
-                    date_s = ts[:10]
                 except ValueError:
                     ts = now_s
-                    date_s = today_s
+                date_s = today_s
+                raw_date = str(raw.get("date") or "").strip()[:10]
+                if raw_date:
+                    try:
+                        datetime.date.fromisoformat(raw_date)
+                        date_s = raw_date
+                    except ValueError:
+                        pass
+                if date_s == today_s and ts != now_s:
+                    try:
+                        date_s = ts[:10]
+                    except Exception:
+                        pass
                 action = str(raw.get("action") or "claim").strip()[:20]
                 name = str(raw.get("service_name") or sid).strip()[:120]
                 ar = int(raw.get("amount_real") or 0)
@@ -110,6 +165,14 @@ class LedgerService:
                 verified = bool(raw.get("verified"))
                 message = str(raw.get("message") or "")[:300]
                 err = str(raw.get("error_code") or "")[:60]
+                runner_tag = "cloud"
+                if not trusted and (verified or ar):
+                    verified = False
+                    ar = 0
+                    downgraded += 1
+                    runner_tag = "cloud-unverified"
+                    if not message.startswith("[未验签]"):
+                        message = ("[未验签] " + message)[:300]
                 idem = hashlib.sha256(
                     f"cloud|{sid}|{date_s}|{action}|{status}|{ar}|{ae}".encode("utf-8")
                 ).hexdigest()
@@ -128,7 +191,7 @@ class LedgerService:
                     " prev_hash, receipt_hash, signature) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (
                         run_id, ts, date_s, sid, name, action, status, message, 1 if verified else 0,
-                        ar, ae, err, "imported from cloud", 0, "cloud", idem, prev, receipt_hash, sig,
+                        ar, ae, err, "imported from cloud", 0, runner_tag, idem, prev, receipt_hash, sig,
                     ),
                 )
                 conn.execute(
@@ -137,7 +200,8 @@ class LedgerService:
                     (receipt_hash,),
                 )
                 inserted += 1
-        return {"ok": True, "inserted": inserted, "skipped": skipped}
+        self._invalidate_report()
+        return {"ok": True, "inserted": inserted, "skipped": skipped, "downgraded": downgraded, "trusted": bool(trusted)}
 
     # ---------- 校验哈希链 ----------
     def verify_chain(self) -> dict:
@@ -180,6 +244,14 @@ class LedgerService:
         today = datetime.date.today()
         today_s = today.isoformat()
         cutoff = (today - datetime.timedelta(days=days - 1)).isoformat()
+        cache_key = (
+            days, mpp, today_s,
+            str(self.settings.get("points_per_yuan", 100)),
+            str(self.settings.get("monthly_cost", 0)),
+        )
+        cached = self._report_cache.get(cache_key)
+        if cached and (time.time() - cached[0]) < self._report_ttl:
+            return copy.deepcopy(cached[1])
 
         with self.storage.connect() as conn:
             rows = [dict(r) for r in conn.execute("SELECT * FROM runs ORDER BY seq DESC").fetchall()]
@@ -241,7 +313,7 @@ class LedgerService:
         success_count = sum(1 for r in claim_rows if r["status"] in (CLAIMED, ALREADY))
         failure_count = sum(1 for r in claim_rows if r["status"] == FAILED)
         total_decided = success_count + failure_count
-        success_rate = round(100.0 * success_count / total_decided, 1) if total_decided else 100.0
+        success_rate = round(100.0 * success_count / total_decided, 1) if total_decided else None
 
         # 每个平台的成功率（健康度）
         claim_by = {}
@@ -253,7 +325,7 @@ class LedgerService:
                 stat[1] += 1
         for b in by.values():
             s_cnt, f_cnt = claim_by.get(b["service_id"], [0, 0])
-            b["success_rate"] = round(100.0 * s_cnt / (s_cnt + f_cnt), 1) if (s_cnt + f_cnt) else 100.0
+            b["success_rate"] = round(100.0 * s_cnt / (s_cnt + f_cnt), 1) if (s_cnt + f_cnt) else None
 
         # 自愈统计（来自审计日志）
         with self.storage.connect() as conn:
@@ -263,7 +335,8 @@ class LedgerService:
         heal_candidates = sum(1 for a in heal_rows if a["action"] == "heal.candidate")
         heal_applied = sum(1 for a in heal_rows if a["action"] == "heal.apply")
         heal_base = max(heal_candidates, heal_applied)
-        heal_success_rate = round(100.0 * heal_applied / heal_base, 1) if heal_base else 100.0
+        # 注意：这里统计的是“候选被应用的比例”（应用率），不是修复成功率
+        heal_apply_rate = round(100.0 * heal_applied / heal_base, 1) if heal_base else None
 
         # 价值换算（积分 → 人民币）
         try:
@@ -286,7 +359,7 @@ class LedgerService:
             daily.append({"date": d, "real": real_of(dr), "estimated": est_of(dr)})
         daily.reverse()
 
-        return {
+        result = {
             "generated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "days": days,
             "today_real": real_of(today_rows),
@@ -298,7 +371,9 @@ class LedgerService:
             "payback_rate": payback_rate,
             "heal": {
                 "candidates": heal_candidates, "applied": heal_applied,
-                "success_rate": heal_success_rate,
+                "apply_rate": heal_apply_rate,
+                "success_rate": None,
+                "note": "apply_rate 为候选方案被应用的比例，不代表修复成功率",
             },
             "total_real": real_of(valid),
             "total_estimated": est_of(valid),
@@ -313,6 +388,8 @@ class LedgerService:
             "by_service": list(by.values()),
             "chain": self.verify_chain(),
         }
+        self._report_cache[cache_key] = (time.time(), result)
+        return result
 
     # ---------- 审计 ----------
     def audit(self, actor: str, action: str, target: str = "", result: str = "", detail: str = ""):
@@ -322,6 +399,7 @@ class LedgerService:
                 "INSERT INTO audits(ts, actor, action, target, result, detail) VALUES(?,?,?,?,?,?)",
                 (ts, actor, action, target, result, detail[:500]),
             )
+        self._invalidate_report()
 
     def audits(self, limit: int = 100) -> List[dict]:
         limit = max(1, min(int(limit), 500))
@@ -330,12 +408,21 @@ class LedgerService:
         return [dict(r) for r in rows]
 
     # ---------- 授权 ----------
-    def has_consent(self, capability_id: str) -> bool:
+    def has_consent(self, capability_id: str, permission_hash: str = None) -> bool:
         with self.storage.connect() as conn:
             row = conn.execute(
-                "SELECT capability_id FROM consents WHERE capability_id=?", (capability_id,)
+                "SELECT capability_id, scopes FROM consents WHERE capability_id=?", (capability_id,)
             ).fetchone()
-        return row is not None
+        if row is None:
+            return False
+        if permission_hash is not None:
+            try:
+                scopes = json.loads(row["scopes"] or "{}")
+            except Exception:
+                scopes = {}
+            if scopes.get("permission_hash") != permission_hash:
+                return False
+        return True
 
     def grant_consent(self, capability_id: str, scopes: dict):
         ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -345,11 +432,14 @@ class LedgerService:
                 "ON CONFLICT(capability_id) DO UPDATE SET granted_at=excluded.granted_at, scopes=excluded.scopes",
                 (capability_id, ts, json.dumps(scopes, ensure_ascii=False)),
             )
+        self._invalidate_report()
 
     def revoke_consent(self, capability_id: str) -> bool:
         with self.storage.connect() as conn:
             cur = conn.execute("DELETE FROM consents WHERE capability_id=?", (capability_id,))
-            return cur.rowcount > 0
+            removed = cur.rowcount > 0
+        self._invalidate_report()
+        return removed
 
     def list_consents(self) -> List[dict]:
         with self.storage.connect() as conn:

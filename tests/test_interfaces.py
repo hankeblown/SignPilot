@@ -79,15 +79,34 @@ class TestMcp(RuntimeCase):
         })
         data = json.loads(res["result"]["content"][0]["text"])
         self.assertTrue(data["needs_confirmation"])
+        self.assertIn("next_step", data)
 
-        # 带 confirm=true 执行
+        # AI 自己传 confirm=true 不能绕过授权
         res = mcp_server.dispatch(self.rt, {
             "jsonrpc": "2.0", "id": 3, "method": "tools/call",
             "params": {"name": "claim", "arguments": {"service_ids": [DEMO_ID], "confirm": True}},
         })
         data = json.loads(res["result"]["content"][0]["text"])
+        self.assertTrue(data["needs_confirmation"])
+        self.assertFalse(data.get("results"))
+
+        # 人类通道签发一次性 token 后才能执行
+        issued = self.rt.runner.issue_approval(ids=[DEMO_ID])
+        res = mcp_server.dispatch(self.rt, {
+            "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+            "params": {"name": "claim", "arguments": {"service_ids": [DEMO_ID], "approval_token": issued["token"]}},
+        })
+        data = json.loads(res["result"]["content"][0]["text"])
         self.assertEqual(data["results"][0]["status"], "CLAIMED")
         self.assertEqual(data["results"][0]["amount_real"], DEMO_CREDITS)
+
+        # token 一次性：重放失败
+        res = mcp_server.dispatch(self.rt, {
+            "jsonrpc": "2.0", "id": 9, "method": "tools/call",
+            "params": {"name": "claim", "arguments": {"service_ids": [DEMO_ID], "approval_token": issued["token"]}},
+        })
+        data = json.loads(res["result"]["content"][0]["text"])
+        self.assertFalse(data["ok"])
 
         # vault_status 只返回布尔
         res = mcp_server.dispatch(self.rt, {
@@ -119,12 +138,15 @@ class TestMcp(RuntimeCase):
 
     def test_03_stdio_subprocess(self):
         self.add_demo(self.platform)
+        # 预先由人类通道授权（同 home 账本持久化），子进程 MCP 才能直接执行
+        cap = self.rt.registry.get(DEMO_ID)
+        self.rt.ledger.grant_consent(DEMO_ID, self.rt.policy.summary(cap))
         msgs = [
             {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}},
             {"jsonrpc": "2.0", "method": "notifications/initialized"},
             {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
-             "params": {"name": "claim", "arguments": {"service_ids": [DEMO_ID], "confirm": True}}},
+             "params": {"name": "claim", "arguments": {"service_ids": [DEMO_ID]}}},
         ]
         proc = subprocess.run(
             [sys.executable, "-m", "signpilot", "--home", self.tmp, "mcp"],
@@ -179,15 +201,34 @@ class TestHttpApi(RuntimeCase):
         self.assertEqual(code, 200)
         self.assertIn("--brand", css)
 
+    def _claim(self, ids, token=None):
+        payload = {"ids": ids}
+        if token:
+            payload["approval_token"] = token
+        code, body = http_post(self.base + "/api/claim", payload, self.auth)
+        self.assertEqual(code, 200)
+        return json.loads(body)
+
+    def _issue(self, ids):
+        code, body = http_post(self.base + "/api/approval/issue", {"ids": ids}, self.auth)
+        self.assertEqual(code, 200)
+        data = json.loads(body)
+        self.assertTrue(data["ok"])
+        return data["token"]
+
     def test_03_claim_confirm_flow(self):
         self.add_demo(self.platform)
-        code, body = http_post(self.base + "/api/claim", {"ids": [DEMO_ID]}, self.auth)
-        self.assertEqual(code, 200)
-        res = json.loads(body)
+        res = self._claim([DEMO_ID])
         self.assertTrue(res["needs_confirmation"])
-        code, body = http_post(self.base + "/api/claim", {"ids": [DEMO_ID], "confirm": True}, self.auth)
-        res = json.loads(body)
+        # confirm=true 布尔值不再被 API 接受
+        res = self._claim([DEMO_ID])
+        self.assertTrue(res["needs_confirmation"])
+        token = self._issue([DEMO_ID])
+        res = self._claim([DEMO_ID], token)
         self.assertEqual(res["results"][0]["status"], "CLAIMED")
+        # 一次性 token 不能重放
+        res2 = self._claim([DEMO_ID], token)
+        self.assertFalse(res2["ok"])
         code, body = http_get(self.base + "/api/state", headers=self.auth)
         st = json.loads(body)
         self.assertEqual(st["stats"]["today_real"], DEMO_CREDITS)
@@ -200,16 +241,21 @@ class TestHttpApi(RuntimeCase):
     def test_04_heal_endpoint(self):
         self.platform.set_legacy(False)
         self.add_demo(self.platform)
-        code, body = http_post(self.base + "/api/claim", {"ids": [DEMO_ID], "confirm": True}, self.auth)
-        self.assertEqual(json.loads(body)["results"][0]["error_code"], "SCHEMA_CHANGED")
+        token = self._issue([DEMO_ID])
+        res = self._claim([DEMO_ID], token)
+        self.assertEqual(res["results"][0]["error_code"], "SCHEMA_CHANGED")
         code, body = http_post(self.base + "/api/heal", {"id": DEMO_ID, "apply": False}, self.auth)
         h = json.loads(body)
         self.assertTrue(h["ok"])
         self.assertFalse(h["applied"])
         code, body = http_post(self.base + "/api/heal", {"id": DEMO_ID, "apply": True}, self.auth)
         self.assertTrue(json.loads(body)["applied"])
-        code, body = http_post(self.base + "/api/claim", {"ids": [DEMO_ID], "confirm": True}, self.auth)
-        self.assertEqual(json.loads(body)["results"][0]["status"], "CLAIMED")
+        # 自愈改了 URL → 权限指纹变化 → 旧授权失效，必须重新人工确认
+        res = self._claim([DEMO_ID])
+        self.assertTrue(res["needs_confirmation"])
+        token2 = self._issue([DEMO_ID])
+        res = self._claim([DEMO_ID], token2)
+        self.assertEqual(res["results"][0]["status"], "CLAIMED")
 
     def test_05_toggle_revoke_vault_config(self):
         self.add_demo(self.platform)

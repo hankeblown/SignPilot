@@ -14,7 +14,9 @@ from .. import yamlutil
 from ..core.errors import HttpError
 from ..core.manifest import validate_manifest
 from ..infra.http_client import HttpClient
-from .import_service import SENSITIVE_HEADERS, build_manifest_from_curl, default_id, parse_curl, slugify
+from .import_service import (
+    SENSITIVE_HEADERS, TOKEN_FIELD_RE, build_manifest_from_curl, default_id, parse_curl, slugify,
+)
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 VAULT_REF_RE = re.compile(r"\{\{\s*vault\.([A-Za-z0-9_.\-]+)\s*\}\}")
@@ -156,6 +158,55 @@ def _normalize_manifest(spec: dict, name: str = "", cid: str = "") -> tuple:
     return spec, {}, warnings
 
 
+_BODY_SECRET_RE = re.compile(
+    r"(?i)\b(token|access_token|accesstoken|jwt|auth_token|session_key|secret|password|cookie)=([^&\s'\"]+)"
+)
+
+
+def _redact_for_prompt(text: str, cid: str = "") -> str:
+    """发送给第三方 AI 前，先在本地把 cURL 里的 Cookie/Token 替换成 {{vault.xxx}} 占位符。
+
+    真实值只用于本地 _secrets_from_curl 映射回保险箱，绝不出本机。
+    """
+    raw = (text or "").strip()
+    if "curl" not in raw.lower():
+        return raw
+    try:
+        parsed = parse_curl(raw)
+    except Exception:
+        return "[cURL 已在本地脱敏：解析失败，未发送原文]"
+    url = parsed.get("url") or ""
+    if not url:
+        return "[cURL 已在本地脱敏：未识别到 URL，未发送原文]"
+    slug = slugify(cid or default_id(url))
+    lines = ["curl -X %s %s" % (str(parsed.get("method") or "GET").upper(), url)]
+    for k, v in (parsed.get("headers") or {}).items():
+        if _sensitive_key(k):
+            lines.append("-H '%s: {{vault.%s.%s}}'" % (k, slug, slugify(k)))
+        else:
+            lines.append("-H '%s: %s'" % (k, v))
+    body = parsed.get("body")
+    if body is not None:
+        if isinstance(body, str):
+            def _repl(m):
+                return "%s={{vault.%s.body_%s}}" % (m.group(1), slug, slugify(m.group(1)))
+            body = _BODY_SECRET_RE.sub(_repl, body)
+            lines.append("-d '%s'" % body)
+        else:
+            def _clean(obj):
+                if isinstance(obj, dict):
+                    return {
+                        k: ("{{vault.%s.body_%s}}" % (slug, slugify(k)))
+                        if TOKEN_FIELD_RE.match(str(k)) and isinstance(v, str) and len(v) >= 4 else _clean(v)
+                        for k, v in obj.items()
+                    }
+                if isinstance(obj, list):
+                    return [_clean(v) for v in obj]
+                return obj
+            lines.append("-d '%s'" % json.dumps(_clean(body), ensure_ascii=False))
+    return "\n".join(lines)
+
+
 def _secrets_from_curl(curl_text: str, spec: dict) -> dict:
     """把 cURL 里的敏感值映射到 AI 输出中对应的 {{vault.key}}。"""
     if "curl" not in (curl_text or "").lower():
@@ -198,11 +249,12 @@ def generate_with_ai(curl_or_desc: str, api_key: str, base_url: str, model: str,
     url = base_url.rstrip("/")
     if not url.endswith("/chat/completions"):
         url += "/chat/completions"
+    safe_text = _redact_for_prompt(text, cid=cid)
     payload = {
         "model": model,
         "messages": [
             {"role": "system", "content": "你只输出符合 SignPilot 能力规范的 YAML，不要输出任何解释或代码围栏。"},
-            {"role": "user", "content": PROMPT_TMPL % text[:12000]},
+            {"role": "user", "content": PROMPT_TMPL % safe_text[:12000]},
         ],
         "temperature": 0.2,
     }
