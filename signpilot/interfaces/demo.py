@@ -103,6 +103,31 @@ def seed_demo(runtime, platform: DemoPlatform):
     return runtime.registry.get(DEMO_ID)
 
 
+class _DemoApprover:
+    """演示流程内部的人类读码替身：只在 demo 内部捕获弹窗确认码并回填，不暴露任何外部接口。"""
+
+    def __init__(self):
+        self.code = ""
+
+    def __call__(self, info, code):
+        self.code = str(code or "")
+        return True
+
+
+def _approved_run(runtime, **kwargs):
+    """演示专用：模拟人类从弹窗读出确认码并输入，完成一次确认码授权流程。"""
+    old = runtime.approvals.prompter
+    approver = _DemoApprover()
+    runtime.approvals.prompter = approver
+    try:
+        res = runtime.runner.run(**kwargs)
+        if res.get("needs_confirmation") and approver.code:
+            res = runtime.runner.run(approval_code=approver.code, **kwargs)
+        return res
+    finally:
+        runtime.approvals.prompter = old
+
+
 def run_live_demo(runtime) -> dict:
     """在运行中的 Runtime 里启动演示平台并执行完整闭环（供控制台「试用演示」调用）。"""
     platform = getattr(runtime, "_demo_platform", None)
@@ -113,7 +138,7 @@ def run_live_demo(runtime) -> dict:
     seed_demo(runtime, platform)
     steps = []
 
-    r1 = runtime.runner.run(ids=[DEMO_ID, READER_ID], action="claim", confirm=True)
+    r1 = _approved_run(runtime, ids=[DEMO_ID, READER_ID], action="claim")
     steps.append({"title": "旧能力领取（模拟平台改版，积分站失败）", "results": r1.get("results") or []})
 
     h = runtime.compiler.heal(DEMO_ID, apply=True)
@@ -122,10 +147,10 @@ def run_live_demo(runtime) -> dict:
         "ok": bool(h.get("ok")), "message": h.get("message", ""), "diff": h.get("diff") or [],
     })
 
-    r2 = runtime.runner.run(ids=[DEMO_ID, READER_ID], action="claim", confirm=True)
+    r2 = _approved_run(runtime, ids=[DEMO_ID, READER_ID], action="claim")
     steps.append({"title": "修复后再次领取（二次核验）", "results": r2.get("results") or []})
 
-    r3 = runtime.runner.run(ids=[DEMO_ID, READER_ID], action="claim", confirm=True)
+    r3 = _approved_run(runtime, ids=[DEMO_ID, READER_ID], action="claim")
     steps.append({"title": "再次领取（幂等去重，不重复计收益）", "results": r3.get("results") or []})
 
     rep = runtime.ledger.report(days=30)
@@ -159,7 +184,7 @@ def run_demo(runtime, serve: bool = False, open_browser: bool = False, port: int
         print(f"[准备] 数据目录：{runtime.home}")
 
         print("\n[1/5] 用旧能力领取（Demo 积分站预期失败：接口已变更；阅读站正常成功）")
-        r1 = runtime.runner.run(ids=[DEMO_ID, READER_ID], action="claim", confirm=True)
+        r1 = _approved_run(runtime, ids=[DEMO_ID, READER_ID], action="claim")
         _print_results(r1)
 
         print("\n[2/5] 自愈编译器探测新接口并 dry-run（应用候选修复）")
@@ -173,11 +198,11 @@ def run_demo(runtime, serve: bool = False, open_browser: bool = False, port: int
         print(f"  dry-run：{h['dry_run']['message']}；{h['message']}")
 
         print("\n[3/5] 应用修复后再次领取（预期成功并二次核验）")
-        r2 = runtime.runner.run(ids=[DEMO_ID, READER_ID], action="claim", confirm=True)
+        r2 = _approved_run(runtime, ids=[DEMO_ID, READER_ID], action="claim")
         _print_results(r2)
 
         print("\n[4/5] 再领取一次（预期幂等命中，且账本不重复计收益）")
-        r3 = runtime.runner.run(ids=[DEMO_ID, READER_ID], action="claim", confirm=True)
+        r3 = _approved_run(runtime, ids=[DEMO_ID, READER_ID], action="claim")
         _print_results(r3)
         r4 = runtime.runner.run(ids=[DEMO_ID, READER_ID], action="status")
         _print_results(r4)

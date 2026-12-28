@@ -51,21 +51,29 @@ class TestApprovalToken(RuntimeCase):
         self.assertEqual(self.rt.ledger.recent(10), [])
 
     def test_token_is_one_time_scoped_and_expiring(self):
-        token = self.rt.runner.issue_approval(ids=[DEMO_ID])["token"]
-        # 范围不包含请求的能力
-        bad = self.rt.runner.run(ids=["other_svc"], action="claim", channel="api", approval_token=token)
+        # 首次请求触发 pending 审批，FakeApprover 捕获桌面弹窗中的 6 位确认码
+        req = self._claim({"ids": [DEMO_ID]})
+        self.assertTrue(req["needs_confirmation"])
+        code = self.approver.reveal_code()
+        # 范围不包含请求的能力：确认码换 token 后因范围不匹配被拒绝（token 已消费）
+        bad = self.rt.runner.run(ids=["other_svc"], action="claim", channel="api", approval_code=code)
         self.assertFalse(bad["ok"])
-        # 上面的失败已消费掉 token，重新签发一次正常执行
-        token2 = self.rt.runner.issue_approval(ids=[DEMO_ID])["token"]
-        ok = self._claim({"ids": [DEMO_ID], "approval_token": token2})
+        # 重新发起审批，新确认码正常执行
+        req2 = self._claim({"ids": [DEMO_ID]})
+        self.assertTrue(req2["needs_confirmation"])
+        code2 = self.approver.reveal_code()
+        ok = self._claim({"ids": [DEMO_ID], "approval_code": code2})
         self.assertEqual(ok["results"][0]["status"], "CLAIMED")
-        # 重放失败
-        replay = self._claim({"ids": [DEMO_ID], "approval_token": token2})
+        # 确认码一次性：重放失败
+        replay = self._claim({"ids": [DEMO_ID], "approval_code": code2})
         self.assertFalse(replay["ok"])
-        # 过期 token 失败
-        token3 = self.rt.runner.issue_approval(ids=[DEMO_ID])["token"]
-        self.rt.runner._approvals[token3]["exp"] = time.time() - 5
-        expired = self._claim({"ids": [DEMO_ID], "approval_token": token3})
+        # 过期确认码失败
+        self.rt.ledger.revoke_consent(DEMO_ID)
+        req3 = self._claim({"ids": [DEMO_ID]})
+        self.assertTrue(req3["needs_confirmation"])
+        code3 = self.approver.reveal_code()
+        self.rt.approvals._pending["exp"] = time.time() - 5
+        expired = self._claim({"ids": [DEMO_ID], "approval_code": code3})
         self.assertFalse(expired["ok"])
 
     def test_permission_hash_change_invalidates_old_consent(self):

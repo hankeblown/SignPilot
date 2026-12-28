@@ -24,7 +24,7 @@ class TestHeal(RuntimeCase):
         self.add_demo(self.platform)
 
         # 1) 旧接口 404 → SCHEMA_CHANGED
-        r1 = self.rt.runner.run(ids=[DEMO_ID], action="claim", confirm=True)
+        r1 = self.approve_and_run(ids=[DEMO_ID], action="claim")
         item = r1["results"][0]
         self.assertEqual(item["status"], "FAILED")
         self.assertEqual(item["error_code"], "SCHEMA_CHANGED")
@@ -54,14 +54,14 @@ class TestHeal(RuntimeCase):
         self.assertTrue(any(a["action"] == "heal.apply" and a["target"] == DEMO_ID for a in audits))
 
         # 4) 再次领取成功并核验
-        r2 = self.rt.runner.run(ids=[DEMO_ID], action="claim", confirm=True)
+        r2 = self.approve_and_run(ids=[DEMO_ID], action="claim")
         item2 = r2["results"][0]
         self.assertEqual(item2["status"], "CLAIMED")
         self.assertTrue(item2["verified"])
         self.assertEqual(item2["amount_real"], DEMO_CREDITS)
 
         # 5) 再次领取幂等命中
-        r3 = self.rt.runner.run(ids=[DEMO_ID], action="claim", confirm=True)
+        r3 = self.approve_and_run(ids=[DEMO_ID], action="claim")
         self.assertEqual(r3["results"][0]["status"], "ALREADY")
         self.assertEqual(self.rt.ledger.report(30)["today_real"], DEMO_CREDITS)
         self.assertTrue(self.rt.ledger.verify_chain()["ok"])

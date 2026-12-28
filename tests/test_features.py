@@ -176,7 +176,7 @@ class TestBuiltinAdapters(RuntimeCase):
                 return TaskResult("CLAIMED", "已确认", amount=30, verified=True)
 
         with mock.patch.object(self.rt.registry, "list", lambda: [BuiltinCapability(Adapter())]):
-            res = self.rt.runner.run(ids=["fake_builtin"], action="claim", confirm=True)
+            res = self.approve_and_run(ids=["fake_builtin"], action="claim")
         self.assertTrue(res["ok"])
         item = res["results"][0]
         self.assertEqual(item["status"], "CLAIMED")
@@ -198,7 +198,7 @@ class TestBuiltinAdapters(RuntimeCase):
                 raise AdapterAuthError("未找到 Trae CN 登录态，请先打开并登录")
 
         with mock.patch.object(self.rt.registry, "list", lambda: [BuiltinCapability(Adapter())]):
-            res = self.rt.runner.run(ids=["fake_missing"], action="claim", confirm=True)
+            res = self.approve_and_run(ids=["fake_missing"], action="claim")
         item = res["results"][0]
         self.assertEqual(item["status"], "FAILED")
         self.assertEqual(item["error_code"], "AUTH_EXPIRED")

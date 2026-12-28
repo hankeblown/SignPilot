@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from helpers import ROOT, RuntimeCase, http_post  # noqa: E402
+from helpers import ROOT, FakeApprover, RuntimeCase, http_post  # noqa: E402
 
 from signpilot import yamlutil  # noqa: E402
 from signpilot.infra.agent_scan import scan_installed_agents  # noqa: E402
@@ -73,11 +73,12 @@ class TestAgentScan(RuntimeCase):
             os.environ["SIGNPILOT_SECRET_DEMO_STATION_TOKEN"] = "demo-secret-token"
             try:
                 from signpilot.runtime import Runtime
-                rt2 = Runtime(cloud_home, extra_dirs=[recipes_dir])
+                appr2 = FakeApprover()
+                rt2 = Runtime(cloud_home, extra_dirs=[recipes_dir], approver=appr2)
                 cap = rt2.registry.get(DEMO_ID)
                 self.assertIsNotNone(cap)
                 self.assertEqual(rt2.vault.get("demo_station.token"), "demo-secret-token")
-                out = rt2.runner.run(ids=[DEMO_ID], action="claim", confirm=True)
+                out = self.approve_and_run(rt=rt2, approver=appr2, ids=[DEMO_ID], action="claim")
                 self.assertEqual(out["results"][0]["status"], "CLAIMED")
                 self.assertEqual(out["results"][0]["amount_real"], DEMO_CREDITS)
             finally:
@@ -106,7 +107,7 @@ class TestCloudCli(unittest.TestCase):
         with open(p, encoding="utf-8") as fh:
             text = fh.read()
         self.assertIn("SECRETS_JSON", text)
-        self.assertIn("run --yes --json", text)
+        self.assertIn("run --cloud --json", text)
         self.assertIn("issues", text)
 
 

@@ -64,10 +64,21 @@ def prepare_cloud_bundle(runtime, out_dir: str = None) -> dict:
         "第 3 步：打开仓库 Actions 页面 -> SignPilot Daily Cloud -> Enable workflow。",
         "        点 Run workflow 可先手动测试一次；之后每天自动运行，失败会自动建 Issue 提醒。",
     ]
+    consents = []
+    for cap in caps:
+        if getattr(cap, "risk", "") == "low":
+            consents.append({
+                "id": cap.id,
+                "name": cap.name,
+                "risk": cap.risk,
+                "permission_hash": runtime.policy.permission_hash(cap),
+            })
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("操作步骤.txt", "\n".join(lines))
         for cap in caps:
             zf.writestr(f"my_recipes/{cap.id}.yaml", yamlutil.dump_yaml(cap.raw))
+        # 云端只允许 low 风险且已有有效 consent 的能力；consent 由桌面端导出时按当前权限指纹签发
+        zf.writestr("my_recipes/consents.json", json.dumps({"consents": consents}, ensure_ascii=False, indent=2))
     return {"ok": True, "zip_path": zip_path, "recipe_count": len(caps), "secrets": rows}
 
 

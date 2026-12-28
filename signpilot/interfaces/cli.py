@@ -48,20 +48,24 @@ def _print_results(res: dict):
         est = f" · 估算 {item['amount_estimated']}" if item.get("amount_estimated") else ""
         print(f"[{item['status']:<10}] {item['name']}：{item['message']}{amt}{est}")
     if res.get("needs_confirmation"):
-        print("\n以下能力需要授权确认（首次运行或高风险）：")
+        print("\n以下能力需要人工授权确认（首次运行、中高风险或授权已变化）：")
         for s in res["needs_confirmation"]:
             print(f"  - {s['name']}（{s['service']}）：访问 {', '.join(s['hosts'])}，使用 {', '.join(s['secrets']) or '无密钥'}")
-        print("确认后请加 --yes 重新运行。")
+        if res.get("approval_id"):
+            print(f"授权请求：{res['approval_id']}（{res.get('expires_in', 60)} 秒内有效）")
+        print("请查看桌面弹窗中的 6 位确认码，由人类输入后带 --approval-code 重试；AI 不能自行确认。")
+        if res.get("approval_hint"):
+            print(res["approval_hint"])
     summary = res.get("summary")
     if summary:
         print(f"汇总：{summary}")
 
 
 def _exit_code(res: dict) -> int:
-    if res.get("needs_confirmation") and not res.get("results"):
-        return 3
     if any(r.get("status") == "FAILED" for r in res.get("results") or []):
         return 1
+    if res.get("needs_confirmation"):
+        return 3
     return 0
 
 
@@ -318,10 +322,44 @@ def cmd_import_ledger(args):
     return 0
 
 
+def _import_cloud_consents(rt):
+    """云端模式：从桌面导出的 my_recipes/consents.json 导入 low 风险且权限指纹一致的 consent。"""
+    for base in (os.path.join(os.getcwd(), "my_recipes"), os.path.join(rt.home, "my_recipes")):
+        path = os.path.join(base, "consents.json")
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except Exception:
+            continue
+        entries = data.get("consents") if isinstance(data, dict) else data
+        if not isinstance(entries, list):
+            continue
+        for e in entries:
+            if not isinstance(e, dict):
+                continue
+            cid = str(e.get("id") or "")
+            cap = rt.registry.get(cid)
+            if cap is None or cap.risk != "low":
+                continue
+            phash = rt.policy.permission_hash(cap)
+            if str(e.get("permission_hash") or "") != phash:
+                continue
+            if not rt.ledger.has_consent(cid, phash):
+                rt.ledger.grant_consent(cid, rt.policy.summary(cap))
+                rt.ledger.audit("cloud", "consent.import", cid, "ok", "云端配置包预授权（仅 low 风险）")
+
+
 def cmd_run(args):
     rt = _rt(args)
     ids = [x.strip() for x in (args.ids or "").split(",") if x.strip()] or None
-    res = rt.runner.run(ids=ids, action="claim", dry_run=args.dry_run, confirm=args.yes)
+    cloud = bool(getattr(args, "cloud", False))
+    if cloud:
+        _import_cloud_consents(rt)
+    channel = "cloud" if cloud else ("cli-auto" if args.yes else "cli")
+    res = rt.runner.run(ids=ids, action="claim", dry_run=args.dry_run, channel=channel,
+                        approval_code=str(getattr(args, "approval_code", "") or ""))
     out_path = getattr(args, "ledger_out", "") or os.environ.get("SIGNPILOT_LEDGER_OUT") or ""
     if out_path and not args.dry_run:
         try:
@@ -452,7 +490,7 @@ def cmd_serve(args):
     def _scheduled(reason):
         rt.runner.log(f"定时任务触发：{reason}")
         import threading
-        threading.Thread(target=lambda: rt.runner.run(action="claim", confirm=False), daemon=True).start()
+        threading.Thread(target=lambda: rt.runner.run(action="claim", channel="cli-auto"), daemon=True).start()
 
     scheduler = DailyScheduler(rt.settings.load, _scheduled, state_file=os.path.join(rt.home, "schedule_fired.json"))
     scheduler.start()
@@ -568,10 +606,13 @@ def build_parser():
     s = vsub.add_parser("rm"); s.add_argument("key")
     vsub.add_parser("status")
 
-    s = sub.add_parser("run", help="领取（--yes 表示确认授权）")
+    s = sub.add_parser("run", help="领取（需要人工确认时输入桌面弹窗显示的 6 位确认码）")
     s.add_argument("--ids", default="", help="只运行指定能力，逗号分隔")
     s.add_argument("--dry-run", action="store_true")
-    s.add_argument("--yes", "-y", action="store_true", help="确认授权")
+    s.add_argument("--yes", "-y", action="store_true",
+                   help="仅复用已有低风险授权（映射 channel=cli-auto，不等同于人工确认）")
+    s.add_argument("--approval-code", default="", help="人类从桌面弹窗读出并输入的 6 位确认码")
+    s.add_argument("--cloud", action="store_true", help="云端模式：仅允许 risk=low 且已有有效 consent 的能力")
     s.add_argument("--json", action="store_true")
     s.add_argument("--ledger-out", default="", help="把本次运行结果导出为云端账本 JSON（也可用环境变量 SIGNPILOT_LEDGER_OUT）")
 

@@ -43,13 +43,45 @@ from signpilot.interfaces.demo import DEMO_ID, build_demo_manifest  # noqa: E402
 from signpilot.runtime import Runtime  # noqa: E402
 
 
+class FakeApprover:
+    """测试用人类审批替身：只能通过 Runtime(..., approver=...) 依赖注入，不暴露任何生产测试后门。"""
+
+    def __init__(self):
+        self._code = None
+        self.calls = []
+
+    def __call__(self, info, code):
+        self.calls.append(info)
+        self._code = str(code)
+        return True
+
+    def reveal_code(self):
+        if self._code is None:
+            raise AssertionError("尚未请求人工授权，没有确认码")
+        return self._code
+
+    def reset(self):
+        self._code = None
+
+
 class RuntimeCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="sp_test_")
-        self.rt = Runtime(self.tmp)
+        self.approver = FakeApprover()
+        self.rt = Runtime(self.tmp, approver=self.approver)
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def approve_and_run(self, rt=None, approver=None, **kwargs):
+        """模拟人类读码：首次 needs_confirmation 后用 FakeApprover 捕获的确认码重试。"""
+        rt = rt or self.rt
+        approver = approver or getattr(rt.approvals, "prompter", None) or self.approver
+        res = rt.runner.run(**kwargs)
+        if (res.get("needs_confirmation") and kwargs.get("channel") != "cloud"
+                and hasattr(approver, "reveal_code")):
+            res = rt.runner.run(approval_code=approver.reveal_code(), **kwargs)
+        return res
 
     def add_demo(self, platform: DemoPlatform, **overrides):
         manifest = build_demo_manifest(platform.base_url)

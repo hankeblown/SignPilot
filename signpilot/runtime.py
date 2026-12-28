@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 
+from .app.approval_service import ApprovalService
 from .app.capability_service import CapabilityService
 from .app.compile_service import CompileService
 from .app.ledger_service import LedgerService
@@ -19,7 +20,7 @@ def default_home() -> str:
 
 
 class Runtime:
-    def __init__(self, home: str = None, extra_dirs=None, resolver=None):
+    def __init__(self, home: str = None, extra_dirs=None, resolver=None, approver=None):
         self.home = str(Path(home or default_home()).expanduser())
         self.capabilities_dir = os.path.join(self.home, "capabilities")
         os.makedirs(self.capabilities_dir, exist_ok=True)
@@ -56,8 +57,12 @@ class Runtime:
         except Exception:
             pass
         self.notifier = Notifier(self.settings, self.vault, self.http)
+        self.approvals = ApprovalService()
+        if approver is not None:
+            self.approvals.prompter = approver
         self.runner = RunService(
-            self.registry, self.vault, self.ledger, self.policy, self.settings, self.http, self.notifier
+            self.registry, self.vault, self.ledger, self.policy, self.settings, self.http, self.notifier,
+            approvals=self.approvals,
         )
         self.compiler = CompileService(
             self.registry, self.vault, self.policy, self.settings, self.http, self.ledger

@@ -457,7 +457,7 @@
   function openConfirm(scopes, onOk) {
     const html = scopes.map((s) => (
       '<div class="scope">' +
-        '<div class="scope-title">' + esc(s.name) + ' <span class="tag">' + esc(s.risk === "high" ? "高风险" : "首次授权") + "</span></div>" +
+        '<div class="scope-title">' + esc(s.name) + ' <span class="tag">' + esc(s.risk === "high" ? "高风险" : "需要确认") + "</span></div>" +
         '<div class="scope-meta">' +
           "<div>访问域名：<code>" + esc((s.hosts || []).join(", ")) + "</code></div>" +
           "<div>使用密钥：<code>" + esc((s.secrets || []).join(", ") || "无") + "</code></div>" +
@@ -465,8 +465,11 @@
           "<div>请求：<code>" + esc((s.urls || []).map((u) => u.method + " " + u.url).join(" ; ")) + "</code></div>" +
         "</div>" +
       "</div>"
-    )).join("");
-    openFormModal("授权确认", "代理将按以下范围执行动作；确认后会记住授权，可随时在高级模式的授权中心撤销。", html, "授权并继续", onOk);
+    )).join("") + (
+      '<div class="field"><label>6 位确认码（显示在桌面弹窗中，由人类输入）</label>' +
+      '<input class="input" type="text" inputmode="numeric" maxlength="6" autocomplete="off" data-approval-code placeholder="请输入 6 位数字确认码"/></div>'
+    );
+    openFormModal("人工确认", "请查看桌面弹窗中的能力范围与 6 位确认码，由人类输入后继续；AI 不能自行确认。", html, "输入确认码并继续", onOk);
   }
 
   function openVaultModal(id) {
@@ -530,22 +533,21 @@
     if (note && note.error) toast("通知发送失败：" + note.error, true);
   }
 
-  async function claim(ids, approvalToken) {
+  async function claim(ids, approvalCode) {
     if (state.busy) return;
     setBusy(true);
     try {
       const payload = { ids: ids || null };
-      if (approvalToken) payload.approval_token = approvalToken;
+      if (approvalCode) payload.approval_code = approvalCode;
       const res = await api("/api/claim", payload);
       if (res.needs_confirmation && res.needs_confirmation.length) {
         if (res.results && res.results.length) handleResult(res);
         openConfirm(res.needs_confirmation, async () => {
+          const inp = $("modalBody").querySelector("[data-approval-code]");
+          const code = inp ? String(inp.value || "").trim() : "";
+          if (!/^\d{6}$/.test(code)) { toast("请输入桌面弹窗显示的 6 位确认码", true); return; }
           closeModal();
-          try {
-            const issued = await api("/api/approval/issue", { ids: ids || null });
-            if (!issued.ok || !issued.token) throw new Error(issued.message || "签发授权令牌失败");
-            await claim(ids, issued.token);
-          } catch (e) { toast(e.message, true); }
+          await claim(ids, code);
         });
         return;
       }

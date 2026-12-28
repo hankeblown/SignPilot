@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from ..core.assertion import check_rule, dig, match_any_text
 from ..core.errors import HttpError, PolicyError
+from .approval_service import ApprovalService
 from ..core.models import (
     ALREADY, CLAIMED, DONE, FAILED, READY, SKIPPED, UNAVAILABLE, UNVERIFIED,
     E_ASSERT, E_AUTH, E_NETWORK, E_NO_ASSERT, E_POLICY, E_RATE, E_REDIRECT,
@@ -54,7 +55,7 @@ def render_value(node, cap, vault):
 
 
 class RunService:
-    def __init__(self, registry, vault, ledger, policy, settings, http, notifier):
+    def __init__(self, registry, vault, ledger, policy, settings, http, notifier, approvals=None):
         self.registry = registry
         self.vault = vault
         self.ledger = ledger
@@ -62,52 +63,13 @@ class RunService:
         self.settings = settings
         self.http = http
         self.notifier = notifier
+        self.approvals = approvals or ApprovalService()
         self.active = False
         self._lock = threading.Lock()
         self._query_lock = threading.Lock()
         self._cancel = threading.Event()
         self._log_lock = threading.Lock()
-        self._approvals = {}
-        self._approval_lock = threading.Lock()
         self.logs = deque(maxlen=300)
-
-    # ---------- 人工授权令牌（一次性、短时效、绑定能力与权限指纹） ----------
-    def issue_approval(self, ids=None, ttl: float = 180.0) -> dict:
-        caps = self.registry.list()
-        if ids:
-            wanted = set(str(x) for x in ids)
-            scoped = [c for c in caps if c.id in wanted]
-        else:
-            scoped = [c for c in caps if c.enabled]
-        token = secrets.token_urlsafe(24)
-        now = time.time()
-        entry = {
-            "ids": {c.id for c in scoped},
-            "hashes": {c.id: self.policy.permission_hash(c) for c in scoped},
-            "exp": now + float(ttl),
-            "issued_at": now,
-        }
-        with self._approval_lock:
-            for k in [k for k, v in self._approvals.items() if v["exp"] < now]:
-                self._approvals.pop(k, None)
-            self._approvals[token] = entry
-        self.ledger.audit("user", "approval.issue", ",".join(sorted(entry["ids"]))[:120], "ok", "人工通道签发一次性授权")
-        return {"ok": True, "token": token, "expires_in": int(ttl), "services": sorted(entry["ids"])}
-
-    def _consume_approval(self, token: str, ids=None):
-        token = (token or "").strip()
-        if not token:
-            raise PolicyError("缺少人工授权令牌")
-        now = time.time()
-        with self._approval_lock:
-            entry = self._approvals.pop(token, None)
-        if not entry or entry["exp"] < now:
-            raise PolicyError("授权令牌无效或已过期，请在控制台重新确认授权")
-        if ids is not None:
-            requested = set(str(x) for x in ids)
-            if not requested.issubset(entry["ids"]):
-                raise PolicyError("授权令牌范围不包含本次请求的能力")
-        return entry
 
     def query_status_one(self, rid: str, timeout: float = 6.0) -> Result:
         """公开的只读状态查询入口：不与领取并发执行，避免绕过 active 互斥。"""
@@ -412,21 +374,30 @@ class RunService:
 
     def run(self, ids=None, action: str = "claim", dry_run: bool = False,
             confirm: bool = False, runner: str = "local",
-            channel: str = "cli", approval_token: str = "") -> dict:
+            channel: str = "cli", approval_token: str = "", approval_code: str = "") -> dict:
         """执行批次。
 
-        人工确认规则：
-        - CLI 人类终端（channel="cli" 且 confirm=True）可直接确认；
-        - API / MCP 不接受 confirm 布尔值，必须携带控制台/桌面人工通道签发的一次性 approval_token；
-        - 定时/托盘/桌面自动运行不自动授权，未授权能力会被跳过并提示去控制台确认。
+        人工审批规则（v2.5）：
+        - 唯一人类通道 = 桌面弹窗展示 6 位确认码，人类把码交给调用方，通过 approval_code 输入；
+          run 内部用确认码换取一次性 token。confirm 布尔值不产生任何授权效果。
+        - medium/high 风险每次领取都必须本次确认码；low 风险已有有效 consent 可直接执行。
+        - cloud（GitHub Actions）只允许 low 风险且已有有效 consent 的能力，中高风险一律拒绝。
         """
+        channel = str(channel or "cli")
+        if channel == "cli" and confirm:
+            channel = "cli-auto"
         approval = None
         if approval_token:
             try:
-                approval = self._consume_approval(approval_token, ids)
+                approval = self.approvals.consume_token(approval_token, ids)
             except PolicyError as exc:
                 return {"ok": False, "message": str(exc)}
-        human_cli = (channel == "cli" and bool(confirm))
+        elif approval_code:
+            try:
+                token = self.approvals.confirm_code(approval_code)
+                approval = self.approvals.consume_token(token, ids)
+            except PolicyError as exc:
+                return {"ok": False, "message": str(exc)}
         with self._lock:
             if self.active:
                 return {"ok": False, "message": "已有任务正在运行，请稍候"}
@@ -444,6 +415,8 @@ class RunService:
             needs_confirmation = []
             runnable = []
             approved_ids = set()
+            pending_caps = []
+            eligible_caps = []
             for cap in selected:
                 ok, reason = self.policy.check_capability(cap, runner)
                 if not ok:
@@ -456,19 +429,28 @@ class RunService:
                     if missing:
                         pre_results.append((cap, Result(SKIPPED, "缺少密钥：" + ", ".join(missing) + "（请先填入保险箱）")))
                         continue
+                eligible_caps.append(cap)
                 phash = self.policy.permission_hash(cap)
                 granted = self.ledger.has_consent(cap.id, phash)
                 approved_this = bool(
-                    approval is not None
+                    channel != "cloud" and approval is not None
                     and cap.id in approval["ids"]
                     and approval["hashes"].get(cap.id) == phash
                 )
                 if approved_this:
                     approved_ids.add(cap.id)
-                if (action == "claim" and not dry_run
-                        and not human_cli and not approved_this
-                        and self.policy.needs_confirmation(cap, granted)):
+                need = False
+                if action == "claim" and not dry_run and not approved_this:
+                    if channel == "cloud":
+                        # 云端只允许 low 且已有有效 consent；中高风险一律拒绝
+                        need = (cap.risk != "low") or (not granted)
+                    elif cap.risk in ("medium", "high"):
+                        need = True
+                    elif not granted:
+                        need = True
+                if need:
                     needs_confirmation.append(self.policy.summary(cap))
+                    pending_caps.append(cap)
                     continue
                 runnable.append(cap)
 
@@ -480,13 +462,30 @@ class RunService:
                     "results": [self._result_item(c, r) for c, r in pre_results],
                 }
 
-            if action == "claim" and (human_cli or approved_ids):
+            approval_meta = {}
+            if needs_confirmation and action == "claim" and not dry_run and channel != "cloud":
+                # pending 的 ids 是本次实际参与运行的能力列表（显式列表，不是通配全部）
+                req_caps = eligible_caps or pending_caps
+                need_ids = [c.id for c in req_caps]
+                hash_map = {c.id: self.policy.permission_hash(c) for c in req_caps}
+                try:
+                    req = self.approvals.request(ids=need_ids, hashes=hash_map,
+                                                 summary=needs_confirmation, ttl=60.0, channel=channel)
+                    approval_meta = {
+                        "approval_id": req.get("approval_id"),
+                        "expires_in": req.get("expires_in"),
+                    }
+                    self.ledger.audit("user", "approval.requested", ",".join(need_ids)[:120], "pending",
+                                      f"channel={channel} expires_in={req.get('expires_in')}")
+                except PolicyError as exc:
+                    approval_meta = {"approval_error": str(exc)}
+
+            if action == "claim" and approved_ids:
                 for cap in runnable:
-                    if not (human_cli or cap.id in approved_ids):
+                    if cap.id not in approved_ids:
                         continue
                     self.ledger.grant_consent(cap.id, self.policy.summary(cap))
-                    detail = "用户确认授权（CLI 人工确认）" if human_cli else "人工通道一次性授权令牌"
-                    self.ledger.audit("user", "consent.grant", cap.id, "ok", detail)
+                    self.ledger.audit("user", "consent.grant", cap.id, "ok", "人工确认码一次性授权")
 
             self.log(f"开始{'领取' if action == 'claim' else '状态查询'}：{len(runnable)} 个能力")
             executed = []
@@ -521,6 +520,8 @@ class RunService:
                 "results": final_results,
                 "needs_confirmation": needs_confirmation,
             }
+            if approval_meta:
+                payload.update(approval_meta)
             if action == "claim" and final_results:
                 try:
                     note = self.notifier.notify(final_results)
@@ -533,7 +534,13 @@ class RunService:
             if needs_confirmation and not runnable and not final_results:
                 payload["ok"] = False
                 payload["message"] = "需要用户确认授权后才能执行"
-                payload["approval_hint"] = "请在 SignPilot 控制台点击确认授权（API 需先调用 /api/approval/issue 获取一次性令牌）；CLI 可使用 --yes"
+                if channel == "cloud":
+                    payload["approval_hint"] = "云端仅允许 risk: low 且已有有效 consent 的能力；中高风险请在本机桌面端确认。"
+                else:
+                    payload["approval_hint"] = (
+                        "已请求人工授权：桌面弹窗会显示 6 位确认码，请人类把确认码告诉你，"
+                        "再带 approval_code 重试。AI 不能自行确认。"
+                    )
             return payload
         finally:
             with self._lock:

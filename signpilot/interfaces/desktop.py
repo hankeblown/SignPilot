@@ -148,6 +148,22 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
 
     state = {"exit": False, "window": None, "tray": None, "scheduler": None, "srv": None,
              "sync_stop": threading.Event()}
+
+    def desktop_prompt(info, code):
+        """桌面壳是唯一能把 6 位确认码展示给人类的位置：托盘气泡提醒 + 原生 MessageBoxW。"""
+        try:
+            names = "、".join(
+                str(s.get("name") or s.get("service") or "")
+                for s in (info.get("summary") or []) if isinstance(s, dict)
+            )
+            if state.get("tray"):
+                state["tray"].notify_balloon("SignPilot 请求授权", f"{names or '能力'} 需要人工确认，确认码请查看桌面弹窗。")
+        except Exception:
+            pass
+        from ..infra.native_dialog import show_approval_code
+        return show_approval_code(info, code)
+
+    runtime.approvals.prompter = desktop_prompt
     lock = threading.Lock()
     win_lock = threading.Lock()
     profile = os.path.join(runtime.home, "edge-profile")
@@ -177,21 +193,13 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
 
     def run_claim(reason: str = "手动触发", human: bool = False):
         runtime.runner.log(f"开始领取：{reason}")
-        if human:
-            # 托盘点击 / 用户手动启动属于人类通道：签发一次性授权令牌（短时效、绑定权限指纹）
-            try:
-                token = runtime.runner.issue_approval().get("token", "")
-                res = runtime.runner.run(action="claim", channel="desktop", approval_token=token)
-            except Exception as exc:
-                runtime.runner.log(f"人工确认签发失败：{exc}", "warn")
-                res = {"ok": False, "message": str(exc)[:160]}
-        else:
-            res = runtime.runner.run(action="claim", confirm=False)
+        # 无论手动还是定时，都不存在程序化签发：未获授权时由 ApprovalService 弹出原生确认码弹窗
+        res = runtime.runner.run(action="claim", channel="desktop")
         if isinstance(res, dict) and res.get("needs_confirmation"):
             names = "、".join(s["name"] for s in res["needs_confirmation"])
             if state["tray"]:
                 try:
-                    state["tray"].notify_balloon("SignPilot 需要授权确认", f"{names} 首次运行需确认，请打开控制台完成授权。")
+                    state["tray"].notify_balloon("SignPilot 请求授权", f"{names} 需要人工确认，确认码请查看桌面弹窗。")
                 except Exception:
                     pass
         try:

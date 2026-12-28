@@ -90,20 +90,21 @@ class TestMcp(RuntimeCase):
         self.assertTrue(data["needs_confirmation"])
         self.assertFalse(data.get("results"))
 
-        # 人类通道签发一次性 token 后才能执行
-        issued = self.rt.runner.issue_approval(ids=[DEMO_ID])
+        # 人类从桌面弹窗读出 6 位确认码后带 approval_code 才能执行
+        code = self.approver.reveal_code()
+        self.assertRegex(code, r"^\d{6}$")
         res = mcp_server.dispatch(self.rt, {
             "jsonrpc": "2.0", "id": 4, "method": "tools/call",
-            "params": {"name": "claim", "arguments": {"service_ids": [DEMO_ID], "approval_token": issued["token"]}},
+            "params": {"name": "claim", "arguments": {"service_ids": [DEMO_ID], "approval_code": code}},
         })
         data = json.loads(res["result"]["content"][0]["text"])
         self.assertEqual(data["results"][0]["status"], "CLAIMED")
         self.assertEqual(data["results"][0]["amount_real"], DEMO_CREDITS)
 
-        # token 一次性：重放失败
+        # 确认码一次性：重放失败
         res = mcp_server.dispatch(self.rt, {
             "jsonrpc": "2.0", "id": 9, "method": "tools/call",
-            "params": {"name": "claim", "arguments": {"service_ids": [DEMO_ID], "approval_token": issued["token"]}},
+            "params": {"name": "claim", "arguments": {"service_ids": [DEMO_ID], "approval_code": code}},
         })
         data = json.loads(res["result"]["content"][0]["text"])
         self.assertFalse(data["ok"])
@@ -201,48 +202,47 @@ class TestHttpApi(RuntimeCase):
         self.assertEqual(code, 200)
         self.assertIn("--brand", css)
 
-    def _claim(self, ids, token=None):
+    def _claim(self, ids, code=None):
         payload = {"ids": ids}
-        if token:
-            payload["approval_token"] = token
-        code, body = http_post(self.base + "/api/claim", payload, self.auth)
-        self.assertEqual(code, 200)
+        if code:
+            payload["approval_code"] = code
+        code_, body = http_post(self.base + "/api/claim", payload, self.auth)
+        self.assertEqual(code_, 200)
         return json.loads(body)
-
-    def _issue(self, ids):
-        code, body = http_post(self.base + "/api/approval/issue", {"ids": ids}, self.auth)
-        self.assertEqual(code, 200)
-        data = json.loads(body)
-        self.assertTrue(data["ok"])
-        return data["token"]
 
     def test_03_claim_confirm_flow(self):
         self.add_demo(self.platform)
         res = self._claim([DEMO_ID])
         self.assertTrue(res["needs_confirmation"])
+        self.assertIn("approval_id", res)
+        self.assertLessEqual(res["expires_in"], 60)
         # confirm=true 布尔值不再被 API 接受
-        res = self._claim([DEMO_ID])
+        code_, body = http_post(self.base + "/api/claim", {"ids": [DEMO_ID], "confirm": True}, self.auth)
+        self.assertEqual(code_, 200)
+        res = json.loads(body)
         self.assertTrue(res["needs_confirmation"])
-        token = self._issue([DEMO_ID])
-        res = self._claim([DEMO_ID], token)
+        self.assertFalse(res.get("results"))
+        code = self.approver.reveal_code()
+        res = self._claim([DEMO_ID], code)
         self.assertEqual(res["results"][0]["status"], "CLAIMED")
-        # 一次性 token 不能重放
-        res2 = self._claim([DEMO_ID], token)
+        # 一次性确认码不能重放
+        res2 = self._claim([DEMO_ID], code)
         self.assertFalse(res2["ok"])
-        code, body = http_get(self.base + "/api/state", headers=self.auth)
+        code_, body = http_get(self.base + "/api/state", headers=self.auth)
         st = json.loads(body)
         self.assertEqual(st["stats"]["today_real"], DEMO_CREDITS)
         self.assertEqual(st["services"][0]["last_status"], "CLAIMED")
-        code, body = http_get(self.base + "/api/ledger?limit=10", headers=self.auth)
+        code_, body = http_get(self.base + "/api/ledger?limit=10", headers=self.auth)
         self.assertEqual(len(json.loads(body)["rows"]), 1)
-        code, body = http_get(self.base + "/api/report?days=7", headers=self.auth)
+        code_, body = http_get(self.base + "/api/report?days=7", headers=self.auth)
         self.assertEqual(json.loads(body)["today_real"], DEMO_CREDITS)
 
     def test_04_heal_endpoint(self):
         self.platform.set_legacy(False)
         self.add_demo(self.platform)
-        token = self._issue([DEMO_ID])
-        res = self._claim([DEMO_ID], token)
+        res = self._claim([DEMO_ID])
+        self.assertTrue(res["needs_confirmation"])
+        res = self._claim([DEMO_ID], self.approver.reveal_code())
         self.assertEqual(res["results"][0]["error_code"], "SCHEMA_CHANGED")
         code, body = http_post(self.base + "/api/heal", {"id": DEMO_ID, "apply": False}, self.auth)
         h = json.loads(body)
@@ -253,8 +253,7 @@ class TestHttpApi(RuntimeCase):
         # 自愈改了 URL → 权限指纹变化 → 旧授权失效，必须重新人工确认
         res = self._claim([DEMO_ID])
         self.assertTrue(res["needs_confirmation"])
-        token2 = self._issue([DEMO_ID])
-        res = self._claim([DEMO_ID], token2)
+        res = self._claim([DEMO_ID], self.approver.reveal_code())
         self.assertEqual(res["results"][0]["status"], "CLAIMED")
 
     def test_05_toggle_revoke_vault_config(self):

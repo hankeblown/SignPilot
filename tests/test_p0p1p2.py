@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from helpers import RuntimeCase, http_post  # noqa: E402
+from helpers import FakeApprover, RuntimeCase, http_post  # noqa: E402
 
 from signpilot.app.sync_service import pull_cloud_ledger  # noqa: E402
 from signpilot.core.errors import VaultError  # noqa: E402
@@ -66,7 +66,7 @@ class TestValueHealthExpiry(RuntimeCase):
         try:
             self.add_demo(platform)
             self.rt.settings.update({"points_per_yuan": 100, "monthly_cost": 50})
-            res = self.rt.runner.run(ids=[DEMO_ID], action="claim", confirm=True)
+            res = self.approve_and_run(ids=[DEMO_ID], action="claim")
             self.assertEqual(res["results"][0]["status"], "CLAIMED")
             rep = self.rt.ledger.report(30)
             self.assertEqual(rep["today_value_yuan"], round(DEMO_CREDITS / 100, 2))
@@ -310,7 +310,7 @@ class TestContractReplay(RuntimeCase):
         try:
             self.rt.registry.save_user(build_demo_manifest(replay.base))
             self.rt.vault.set("demo_station.token", "demo-secret-token")
-            res = self.rt.runner.run(ids=[DEMO_ID], action="claim", confirm=True)
+            res = self.approve_and_run(ids=[DEMO_ID], action="claim")
             item = res["results"][0]
             self.assertEqual(item["status"], "CLAIMED")
             self.assertTrue(item["verified"])
@@ -327,11 +327,12 @@ class TestContractReplay(RuntimeCase):
         }
         replay = ReplayServer(routes)
         home2 = tempfile.mkdtemp(prefix="sp_replay_home_")
-        rt2 = Runtime(home2)
+        appr2 = FakeApprover()
+        rt2 = Runtime(home2, approver=appr2)
         try:
             rt2.registry.save_user(build_demo_manifest(replay.base))
             rt2.vault.set("demo_station.token", "demo-secret-token")
-            res = rt2.runner.run(ids=[DEMO_ID], action="claim", confirm=True)
+            res = self.approve_and_run(rt=rt2, approver=appr2, ids=[DEMO_ID], action="claim")
             item = res["results"][0]
             self.assertEqual(item["status"], "ALREADY")
             self.assertEqual(item["amount_real"], 0)

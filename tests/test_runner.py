@@ -35,7 +35,7 @@ class TestRunner(RuntimeCase):
 
     def test_02_confirm_claim_verify_and_ledger(self):
         self.add_demo(self.platform)
-        res = self.rt.runner.run(ids=[DEMO_ID], action="claim", confirm=True)
+        res = self.approve_and_run(ids=[DEMO_ID], action="claim")
         self.assertTrue(res["ok"])
         item = self._results_by_id(res)[DEMO_ID]
         self.assertEqual(item["status"], "CLAIMED")
@@ -47,7 +47,7 @@ class TestRunner(RuntimeCase):
         self.assertEqual(rep["today_real"], DEMO_CREDITS)
         self.assertEqual(rep["chain"]["ok"], True)
         # 第二次：幂等命中且不重复计收益
-        res2 = self.rt.runner.run(ids=[DEMO_ID], action="claim", confirm=True)
+        res2 = self.approve_and_run(ids=[DEMO_ID], action="claim")
         item2 = self._results_by_id(res2)[DEMO_ID]
         self.assertEqual(item2["status"], "ALREADY")
         self.assertEqual(item2["amount_real"], 0)
@@ -74,7 +74,7 @@ class TestRunner(RuntimeCase):
     def test_05_missing_secret_skipped(self):
         self.add_demo(self.platform)
         self.rt.vault.delete("demo_station.token")
-        res = self.rt.runner.run(ids=[DEMO_ID], action="claim", confirm=True)
+        res = self.approve_and_run(ids=[DEMO_ID], action="claim")
         item = self._results_by_id(res)[DEMO_ID]
         self.assertEqual(item["status"], "SKIPPED")
         self.assertIn("缺少密钥", item["message"])
@@ -84,7 +84,7 @@ class TestRunner(RuntimeCase):
     def test_06_auth_expired(self):
         self.add_demo(self.platform)
         self.rt.vault.set("demo_station.token", "wrong-token")
-        res = self.rt.runner.run(ids=[DEMO_ID], action="claim", confirm=True)
+        res = self.approve_and_run(ids=[DEMO_ID], action="claim")
         item = self._results_by_id(res)[DEMO_ID]
         self.assertEqual(item["status"], "FAILED")
         self.assertEqual(item["error_code"], "AUTH_EXPIRED")
@@ -92,7 +92,7 @@ class TestRunner(RuntimeCase):
     def test_07_assertion_failure(self):
         manifest_override = {"assert": {"success": {"field": "code", "equals": 999, "strict": True}}}
         self.add_demo(self.platform, **manifest_override)
-        res = self.rt.runner.run(ids=[DEMO_ID], action="claim", confirm=True)
+        res = self.approve_and_run(ids=[DEMO_ID], action="claim")
         item = self._results_by_id(res)[DEMO_ID]
         self.assertEqual(item["status"], "FAILED")
         self.assertEqual(item["error_code"], "ASSERTION_FAILED")
@@ -102,7 +102,7 @@ class TestRunner(RuntimeCase):
         raw = dict(manifest.raw)
         raw["assert"] = {}
         self.rt.registry.save_user(raw)
-        res = self.rt.runner.run(ids=[DEMO_ID], action="claim", confirm=True)
+        res = self.approve_and_run(ids=[DEMO_ID], action="claim")
         item = self._results_by_id(res)[DEMO_ID]
         self.assertEqual(item["status"], "UNVERIFIED")
         self.assertEqual(item["error_code"], "NO_ASSERTION")
@@ -116,7 +116,7 @@ class TestRunner(RuntimeCase):
             "expect": {"field": "checked_in", "equals": False, "strict": True},
         }
         self.rt.registry.save_user(raw)
-        res = self.rt.runner.run(ids=[DEMO_ID], action="claim", confirm=True)
+        res = self.approve_and_run(ids=[DEMO_ID], action="claim")
         item = self._results_by_id(res)[DEMO_ID]
         self.assertEqual(item["status"], "FAILED")
         self.assertEqual(item["error_code"], "VERIFY_FAILED")
@@ -127,7 +127,7 @@ class TestRunner(RuntimeCase):
         raw = dict(manifest.raw)
         raw.pop("verify", None)
         self.rt.registry.save_user(raw)
-        res = self.rt.runner.run(ids=[DEMO_ID], action="claim", confirm=True)
+        res = self.approve_and_run(ids=[DEMO_ID], action="claim")
         item = self._results_by_id(res)[DEMO_ID]
         self.assertEqual(item["status"], "CLAIMED")
         self.assertFalse(item["verified"])
@@ -142,23 +142,23 @@ class TestRunner(RuntimeCase):
             "permissions": {}, "command": f'"{sys.executable}" -c "print(123)"',
         }
         self.rt.registry.save_user(raw)
-        res = self.rt.runner.run(ids=["local_cmd"], action="claim", confirm=True)
+        res = self.approve_and_run(ids=["local_cmd"], action="claim")
         item = self._results_by_id(res)["local_cmd"]
         self.assertEqual(item["status"], "FAILED")
         self.assertEqual(item["error_code"], "POLICY_DENIED")
         self.rt.settings.update({"allow_local_code": True})
-        res2 = self.rt.runner.run(ids=["local_cmd"], action="claim", confirm=True)
+        res2 = self.approve_and_run(ids=["local_cmd"], action="claim")
         item2 = self._results_by_id(res2)["local_cmd"]
         self.assertEqual(item2["status"], "DONE")
         # 云端执行器永远拒绝代码能力
-        res3 = self.rt.runner.run(ids=["local_cmd"], action="claim", confirm=True, runner="cloud")
+        res3 = self.approve_and_run(ids=["local_cmd"], action="claim", runner="cloud")
         item3 = self._results_by_id(res3)["local_cmd"]
         self.assertEqual(item3["status"], "FAILED")
         self.assertEqual(item3["error_code"], "POLICY_DENIED")
 
     def test_12_consent_revoked_asks_again(self):
         self.add_demo(self.platform)
-        self.rt.runner.run(ids=[DEMO_ID], action="claim", confirm=True)
+        self.approve_and_run(ids=[DEMO_ID], action="claim")
         self.rt.ledger.revoke_consent(DEMO_ID)
         res = self.rt.runner.run(ids=[DEMO_ID], action="claim")
         self.assertTrue(res["needs_confirmation"])
@@ -173,12 +173,12 @@ class TestRunner(RuntimeCase):
         self.rt.registry.list = boom
         try:
             with self.assertRaises(RuntimeError):
-                self.rt.runner.run(ids=[DEMO_ID], action="claim", confirm=True)
+                self.approve_and_run(ids=[DEMO_ID], action="claim")
         finally:
             self.rt.registry.list = orig
         self.assertFalse(self.rt.runner.active)
         # 释放后可再次运行
-        res = self.rt.runner.run(ids=[DEMO_ID], action="claim", confirm=True)
+        res = self.approve_and_run(ids=[DEMO_ID], action="claim")
         self.assertTrue(res["ok"])
 
     def test_14_ledger_failure_redacts_secret_in_detail(self):
@@ -191,7 +191,7 @@ class TestRunner(RuntimeCase):
         }
         raw["assert"] = {"success": {"field": "code", "equals": 12345}}
         self.rt.registry.save_user(raw)
-        res = self.rt.runner.run(ids=[DEMO_ID], action="claim", confirm=True)
+        res = self.approve_and_run(ids=[DEMO_ID], action="claim")
         item = self._results_by_id(res)[DEMO_ID]
         self.assertEqual(item["status"], "FAILED")
         self.assertNotIn("demo-secret-token", item["detail"])

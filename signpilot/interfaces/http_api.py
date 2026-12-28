@@ -204,19 +204,12 @@ class ApiServer:
                 rt = srv.runtime
                 if path == "/api/claim":
                     ids = body.get("ids") or None
-                    # API 通道不接受 confirm 布尔值，只接受人工通道签发的一次性 approval_token
+                    # API 通道不接受 confirm 布尔值；人类确认只能通过桌面弹窗的 6 位确认码（approval_code）
                     res = rt.runner.run(ids=ids, action="claim",
                                         dry_run=bool(body.get("dry_run", False)),
                                         channel="api",
-                                        approval_token=str(body.get("approval_token") or ""))
-                    return self._json(200, res)
-                if path == "/api/approval/issue":
-                    ids = body.get("ids") or None
-                    try:
-                        ttl = float(body.get("ttl") or 180)
-                    except Exception:
-                        ttl = 180.0
-                    res = rt.runner.issue_approval(ids=ids, ttl=max(30.0, min(ttl, 600.0)))
+                                        approval_token=str(body.get("approval_token") or ""),
+                                        approval_code=str(body.get("approval_code") or ""))
                     return self._json(200, res)
                 if path == "/api/status":
                     ids = body.get("ids") or None

@@ -28,14 +28,15 @@ TOOLS = [
     },
     {
         "name": "claim",
-        "description": ("执行领取。首次/高风险需要人类在 SignPilot 控制台点击确认授权，控制台会签发一次性 approval_token；"
-                        "AI 只能携带该 token 再调用，不能用布尔值自行确认。"),
+        "description": ("执行领取。首次/中高风险需要人类确认：桌面弹窗会显示 6 位确认码，"
+                        "必须由人类把确认码告诉你，再带 approval_code 重试；AI 不能自行确认或伪造授权。"),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "service_ids": {"type": "array", "items": {"type": "string"}},
                 "dry_run": {"type": "boolean", "default": False},
-                "approval_token": {"type": "string", "description": "由控制台人工确认后签发的一次性授权令牌"},
+                "approval_token": {"type": "string", "description": "一次性授权令牌（仅内部/兼容用，通常使用 approval_code）"},
+                "approval_code": {"type": "string", "description": "人类从桌面弹窗读出并告知你的 6 位确认码"},
             },
             "additionalProperties": False,
         },
@@ -124,11 +125,12 @@ def call_tool(runtime, name: str, args: dict) -> dict:
             dry_run=bool(args.get("dry_run", False)),
             channel="mcp",
             approval_token=str(args.get("approval_token") or ""),
+            approval_code=str(args.get("approval_code") or ""),
         )
-        if res.get("needs_confirmation") and not res.get("results"):
+        if res.get("needs_confirmation"):
             res["next_step"] = (
-                "需要人类在 SignPilot 控制台点击确认授权以获取一次性 approval_token，"
-                "AI 不能自行确认或伪造授权。"
+                "已弹出桌面确认窗口，请人类把 6 位确认码告诉你，再带 approval_code 重试。"
+                "AI 不能自行确认。"
             )
         return res
     if name == "vault_status":

@@ -58,7 +58,9 @@ jobs:
         env:
           NOTIFY_MODE: ${{ vars.NOTIFY_MODE || 'on_fail' }}
           TZ: Asia/Shanghai
-        run: python -m signpilot --home .signpilot-cloud run --yes --json --ledger-out .signpilot-cloud/ledger-export.json
+        # 云端只允许 risk=low 且桌面端导出时已带有效 consent（my_recipes/consents.json）的能力；
+        # 中高风险或未授权能力一律返回 needs_confirmation（退出码 3），不会自动确认。
+        run: python -m signpilot --home .signpilot-cloud run --cloud --json --ledger-out .signpilot-cloud/ledger-export.json
 
       - name: Upload cloud ledger artifact
         if: always()
