@@ -18,7 +18,7 @@
 
 > **SignPilot v2.6.6** separates daily tasks, reward history and developer tools. Start with the isolated demo. Review each permission before claiming from a live account.
 >
-> **Windows v2.6.6** adds client sign-in, one-click claims and silent WorkBuddy checks. Built-in platform integrations remain experimental. [Windows download and checksums](https://github.com/hankeblown/SignPilot/releases/tag/v2.6.6) · [Changelog](CHANGELOG.md)
+> **Windows v2.6.6** adds client sign-in, one-click claims and silent WorkBuddy checks. SignPilot remains an experimental tool for developers. It is not intended for general use. [Windows download and checksums](https://github.com/hankeblown/SignPilot/releases/tag/v2.6.6) · [Changelog](CHANGELOG.md)
 
 ---
 

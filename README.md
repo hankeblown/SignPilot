@@ -27,7 +27,7 @@
 
 > **SignPilot v2.6.6**提供「今日概览」「领取记录」「开发工具」三个页面。日常操作可以在界面完成，新用户可先试用隔离演示。真实领取前请核对平台和权限。添加自定义配方需要理解它会访问哪些网站、使用哪些密钥。
 >
-> **Windows v2.6.6** 支持平台登录、一键领取和 WorkBuddy 静默查询。内置平台适配仍属实验功能。[下载与校验值](https://github.com/hankeblown/SignPilot/releases/tag/v2.6.6) · [更新记录](CHANGELOG.md)
+> **Windows v2.6.6** 支持平台登录、一键领取和 WorkBuddy 静默查询。SignPilot 仍是**面向开发者的实验性工具，不面向普通用户**。[下载与校验值](https://github.com/hankeblown/SignPilot/releases/tag/v2.6.6) · [更新记录](CHANGELOG.md)
 
 ---
 
