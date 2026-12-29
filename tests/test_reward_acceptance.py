@@ -8,6 +8,16 @@ from tests.test_daily_board import clock_at
 
 
 class RewardProofTests(RuntimeCase):
+    def enabled_reward(self, adapter):
+        # Windows clients default to disabled on Linux. Exercise the receipt
+        # rules with an enabled adapter, including after a registry rescan.
+        adapter.enabled = True
+        source = mock.patch("signpilot.builtin.adapters.builtin_adapters", return_value=[adapter])
+        source.start()
+        self.addCleanup(source.stop)
+        self.rt.registry.scan()
+        return self.rt.registry.get(adapter.recipe_id)
+
     def test_recheck_uses_the_session_that_submitted_the_claim(self):
         # Changing the signed-in account during a claim must never confirm it
         # with another account's receipt. Nothing from the session goes to disk.
@@ -33,13 +43,15 @@ class RewardProofTests(RuntimeCase):
         self.assertNotIn("qa-private", str(r.to_dict()))
 
     def test_qoder_unknown_result_stays_on_hold_across_midnight_until_refresh(self):
-        cap = self.rt.registry.get("qoder_cn")
+        cap = self.enabled_reward(QoderCNAdapter())
         with clock_at("2026-12-29T18:25:00+08:00"):
             self.rt.ledger.record(cap, Result(UNVERIFIED, error_code="CLAIM_UNCERTAIN"))
         with clock_at("2026-12-30T09:59:00+08:00"):
             self.rt.runner.board.observe(cap, Result(READY))
             self.assertNotIn(cap.id, self.rt.daily_targets())
-            self.assertFalse(self.rt.runner.run(ids=[cap.id])["needs_confirmation"])
+            result = self.rt.runner.run(ids=[cap.id])
+            self.assertFalse(result["needs_confirmation"])
+            self.assertEqual(result["results"][0]["error_code"], "SKIP_UNCERTAIN")
         with clock_at("2026-12-30T10:01:00+08:00"):
             self.rt.runner.board.observe(cap, Result(READY))
             self.assertIn(cap.id, self.rt.daily_targets())
@@ -102,12 +114,13 @@ class RewardProofTests(RuntimeCase):
             self.assertEqual(submit.call_count, 1)
 
     def test_uncertain_claim_is_held_even_if_an_old_offer_resurfaces(self):
-        cap = self.rt.registry.get("trae_cn")
+        cap = self.enabled_reward(TraeCNAdapter())
         self.rt.ledger.record(cap, Result(UNVERIFIED, error_code="CLAIM_UNCERTAIN"))
         self.rt.runner.board.observe(cap, Result(READY))
         self.assertNotIn(cap.id, self.rt.daily_targets())
         result = self.rt.runner.run(ids=[cap.id], channel="api")
-        self.assertFalse(result.get("needs_confirmation"))
+        self.assertFalse(result["needs_confirmation"])
+        self.assertEqual(result["results"][0]["error_code"], "SKIP_UNCERTAIN")
         self.rt.runner.board.observe(cap, Result(ALREADY, verified=True))
         self.assertTrue(next(s for s in self.rt.state_services() if s["id"] == cap.id)["daily"]["completed"])
 
