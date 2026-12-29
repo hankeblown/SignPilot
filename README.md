@@ -7,7 +7,7 @@
   <a href="#"><img alt="Zero runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-10b981"></a>
   <a href="#mcp-server"><img alt="MCP Native" src="https://img.shields.io/badge/MCP-native-0f172a"></a>
   <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/License-MIT-yellow"></a>
-  <a href="#测试与质量"><img alt="Tests" src="https://img.shields.io/badge/offline%20tests-226-10b981"></a>
+  <a href="#测试与质量"><img alt="Tests" src="https://img.shields.io/badge/offline%20tests-318-10b981"></a>
   <a href="https://github.com/hankeblown/SignPilot/releases/latest"><img alt="Latest Release" src="https://img.shields.io/github/v/release/hankeblown/SignPilot"></a>
 </p>
 
@@ -25,9 +25,9 @@
   <a href="README.en.md">English</a>
 </p>
 
-> **当前源码**提供「今日概览」「领取记录」「开发工具」三个页面。日常操作可以在界面完成，新用户可先试用隔离演示。真实领取前请核对平台和权限。添加自定义配方需要理解它会访问哪些网站、使用哪些密钥。
+> **SignPilot v2.6.6**提供「今日概览」「领取记录」「开发工具」三个页面。日常操作可以在界面完成，新用户可先试用隔离演示。真实领取前请核对平台和权限。添加自定义配方需要理解它会访问哪些网站、使用哪些密钥。
 >
-> **下载版 v2.6.2** 仍是**面向开发者的实验性工具，不面向普通用户**，使用上一版界面。新版控制台尚未发布。 [Windows 下载与校验值](https://github.com/hankeblown/SignPilot/releases/tag/v2.6.2) · [更新记录](CHANGELOG.md)
+> **Windows v2.6.6** 支持平台登录、一键领取和 WorkBuddy 静默查询。内置平台适配仍属实验功能。[下载与校验值](https://github.com/hankeblown/SignPilot/releases/tag/v2.6.6) · [更新记录](CHANGELOG.md)
 
 ---
 
@@ -38,7 +38,7 @@
 SignPilot 在你的电脑上做三件事：
 
 1. **查状态。** 在「今日概览」查看今日进度、上次领取和平台刷新时间。只有接口明确提供余额时才显示数值，查不到时显示「未获取」。
-2. **处理待办。** 可以逐个平台领取，也可以批量处理。首次授权和每次中高风险领取都需要桌面确认码。定时执行同样遵守授权规则。
+2. **处理待办。** 可以逐个平台领取，也可以批量处理。首次授权和每次中高风险领取都需要桌面验证码。新版 Windows 桌面端若未显示弹窗，可点「重新获取验证码」。旧码立即失效，重新获取不会执行领取。定时执行同样遵守授权规则。
 3. **核对到账。** 看板分开显示已核验奖励和账户余额。在「领取记录」点选日期、搜索平台或筛选失败记录，展开后可查看说明与单独列示的估算值。
 
 **它不做什么**：不卖 Cookie、不共享账号、不做多账号刷分、不绕过验证码；也不承诺覆盖所有 AI 工具——当前内置平台与验证状态见下表，其他平台需要你通过 cURL、网址检测或登录小窗口自行添加。
@@ -47,20 +47,20 @@ SignPilot 在你的电脑上做三件事：
 
 ## 真实使用效果
 
-<p align="center"><img src="docs/assets/dashboard.png" alt="未发布的 SignPilot 今日概览，两个已启用平台正在等待查询" width="96%" /></p>
+<p align="center"><img src="docs/assets/dashboard.png" alt="SignPilot 今日概览，一键领取、刷新状态和三个模拟平台" width="96%" /></p>
 <p align="center"><sub><a href="docs/assets/dashboard-dark.png">深色主题</a> · <a href="docs/assets/dashboard-mobile.png">窄屏界面</a> · <a href="docs/assets/dashboard-advanced.png">领取记录</a> · <a href="docs/assets/daily-board.png">模拟到账</a></sub></p>
 
-> [新版界面说明](docs/UI_DESIGN.md)和截图对应当前源码。示例使用独立测试目录，未连接真实账户。运行 `SignPilot.exe demo --open` 可查看两笔模拟奖励，合计 25 分。只有积分站提供余额。模拟数据**不计入真实账本**。
+> [新版界面说明](docs/UI_DESIGN.md)和截图对应Windows v2.6.6。示例使用独立测试目录，未连接真实账户。运行 `SignPilot.exe demo --open` 可查看两笔模拟奖励，合计 25 分。只有积分站提供余额。模拟数据**不计入真实账本**。
 
 ---
 
 ## 支持平台与验证状态
 
-| 平台 | 能做什么 | 授权与风险 | 验证状态（截至 2026-12-28） |
+| 平台 | 能做什么 | 授权与风险 | 验证状态（截至 2026-12-29） |
 |---|---|---|---|
 | **Trae CN** | 读取本机登录态，每日签到积分，支持状态查询与二次核验 | 中风险：每次领取都需桌面弹窗 6 位确认码 | 支持活动状态查询，线上领取仍需验证 |
 | **Qoder CN** | 本机活动状态和领取。适配器参考每天 10:00（UTC+8），以平台实际活动为准 | 中风险，每次确认 | 模拟响应覆盖活动匹配和金额核验，线上领取仍需验证 |
-| **WorkBuddy** | 原每日签到适配器 | 高风险：已禁用（旧实现会动态执行外部脚本） | 已禁用；请改用网页配方或登录小窗口 |
+| **WorkBuddy** | 新构建的 Windows 桌面 EXE 可识别已打开的「Buddy 加油站」每日卡片 | 高风险，每次领取都要人工确认 | 客户端 5.13.2 已实测查询。领取流程通过模拟窗口测试，尚未用新版 EXE 验证真实领取 |
 | **任意 HTTP 平台** | cURL 导入、网址自动检测、登录小窗口；可接入云端托管 | 按你声明的权限与风险执行 | 自行添加，取决于目标站点当前接口 |
 | **Demo 积分站 / 阅读站** | 模拟余额、缺失余额、接口变更和重复领取 | 仅在本机模拟，独立数据目录 | 离线测试覆盖 |
 
@@ -79,11 +79,11 @@ SignPilot 在你的电脑上做三件事：
 
 ### 三步跑通
 
-**方式 A · 已发布的 Windows v2.6.2**
+**方式 A · Windows v2.6.6**
 
 1. 双击 `SignPilot.exe`：打开本地控制台（独立 Edge 窗口，托盘常驻；关窗不退出）。
 2. 点击页脚的「试用演示」，体验旧接口失败、有限自愈、领取、二次核验、去重和账本校验。演示使用独立目录。
-3. 在 Trae CN 或 Qoder CN 客户端登录后，回到正式控制台点击「刷新状态」。查看可领取的平台，按需停用其他平台，再点「领取待办」。核对桌面弹窗中的范围并输入本次 6 位确认码。
+3. 从「平台登录」打开官方客户端。登录后回到 SignPilot，点击「我已登录，刷新状态」。核对参与领取的平台，点「一键领取」。需要确认时，请核对操作范围并输入桌面弹窗里的 6 位验证码。
 
 **方式 B：从源码运行（Python 3.9+，零第三方依赖）**
 
@@ -97,15 +97,18 @@ python -m signpilot demo --open
 
 > 命令行与网页演示分别使用 `<home>/demo` 和 `<home>/demo-sandbox`。目录已存在时会保留原内容，新建带随机后缀的目录。用 `signpilot --home "<本次演示目录>" report` 查看独立账本。每次演示都会保留一份记录。
 
-### 当前源码的操作范围
+### 日常操作范围
 
 - **「扫描本机」**识别本机客户端。点击「查询已安装平台」才会联系对应平台。打开控制台、切换页面和筛选列表都不会触发平台查询。
-- **「查询状态」**优先查询当前列表中待查的平台。「刷新状态」会重新查询列表中支持查询的平台。平台提供的余额在内存中最多显示 5 分钟，已领状态按刷新周期保留。查询不写入领取账本。
-- **「领取积分」**只对当前列表中标记为「可领取」或「可尝试」的平台发起领取。支持查询的平台先查询。失败后可单独重试。「需关注」列出临时不可领取、登录过期或尚未核验的平台。
+- **「平台登录」**在 Windows 桌面版打开已安装的官方客户端。登录后点「我已登录，刷新状态」仅查询选中的平台。未启用的平台仍显示在「全部」中，可单独启用。
+- **「一键领取」**始终在首页。它先查当前列表里状态未知的平台，再领取可领积分。已领取、需登录和结果未知的平台会跳过。不支持查询的配方仍可直接尝试。领取失败后请单独重试。
+- **「刷新状态」**只查询当前列表，不领取积分，不切换窗口。平台余额在内存中最多显示 5 分钟。已领状态按刷新周期保留，查询不写入领取账本。
+- **WorkBuddy 默认静默查询**。「刷新状态」和「一键领取」不会打开客户端、切换窗口或翻动活动卡片。只有能读到已显示的每日奖励，且你用桌面验证码确认后，才会提交领取。客户端未运行、已收起或卡片不可见时跳过。
+- **「查看加油站」**在 WorkBuddy 的平台详情里。主动点击后，程序会尝试唤醒已运行的客户端并切到加油站。这一步只查询，不领取。
 - **展开平台**查看额度、查询时间和「参与领取」开关。配方修复、YAML 和删除入口在详情的「高级操作」中。
 - **「领取记录」**按回执时间排序。点击图表可按日期查找。平台、结果和日期筛选可以一起用。授权、审计、运行日志和 MCP 配置在「开发工具」中。
 - **「定时领取」**按电脑本地时间运行。托盘和定时任务使用原有的待办规则，只有已经授权的低风险任务可以无人确认执行。
-- **「刷新提醒」**按平台声明的刷新时间通知，默认关闭，不触发自动查询或领取。当前源码支持[设置免打扰时段](docs/QUICKSTART.md#刷新提醒与免打扰)。
+- **「刷新提醒」**按平台声明的刷新时间通知，默认关闭，不触发自动查询或领取。可在通知设置中[设置免打扰时段](docs/QUICKSTART.md#刷新提醒与免打扰)。
 - **「检查更新」**点击后才查询 GitHub。发现新版本时，可从发布页手动下载，升级前先退出托盘中的旧版。
 
 ---
@@ -163,7 +166,7 @@ SignPilot 的界面聚焦在 AI 工具每日奖励，但底层是一套可复用
 |---|---|
 | **桌面应用体验** | 双击 `SignPilot.exe`：无黑窗、独立 Edge 窗口（无地址栏）、系统托盘常驻、关窗不退出、单实例唤醒；后台定时与开机自启 |
 | **扫描本机 AI 工具** | 一键识别已安装的 AI 客户端与编程扩展（WorkBuddy / Trae / Qoder / CodeBuddy / Cursor / Windsurf / Kiro / VS Code / Claude Code / Cline 等）；经用户点击后查询内置平台状态并可单独领取，其余可跳转网址检测 |
-| **内置本机适配器** | Trae CN、Qoder CN（中风险，每次领取都需确认码）读取本机登录态、不填 Cookie、自动二次核验；WorkBuddy（高风险，已禁用） |
+| **内置本机适配器** | Trae CN 和 Qoder CN 使用本机登录态。新版桌面 EXE 在 WorkBuddy 中核对每日卡片及领取回执。三个平台每次领取都需确认码 |
 | **定时与云端托管** | 多时间点定时 + 错过补跑；GitHub Actions 每日北京时间 08:10 自动领取（仅允许 `risk: low` 且已有有效 consent 的能力，中高风险一律拒绝）；`SECRETS_JSON` 自动注入 Secret；失败自动创建/追加去重 Issue 告警 |
 | **云端账本回传与同步** | Actions 输出 `cloud-ledger/latest.json` 快照 + artifact；桌面端 `import-ledger` 或后台定时拉取，幂等合并进本地账本与哈希链；未通过 `cloud.ledger_key` HMAC 验签的账本按未验签降级（真实到账清零） |
 | **试用演示 / 安全演示** | 控制台一键跑完 失败→自愈→领取→幂等→哈希链；演示写入隔离目录 `<home>/demo-sandbox` 并明确标识“模拟数据，不计入真实账本”，不污染真实账本/平台列表/自愈统计；高级设置一键验证 6 类恶意配方全部被拦截（不发真实请求） |
@@ -327,12 +330,14 @@ SignPilot.exe desktop --no-window --autorun
 
 #### Windows 可执行文件（可选）
 
+构建新版 Windows x64 程序需要 .NET Framework 4.8 SDK 的 `TlbImp.exe` 和系统自带的 C# 编译器。构建脚本把客户端适配组件嵌入单个 EXE，使用者无需安装 SDK。
+
 ```bash
 python -m pip install pyinstaller
 python scripts/build_exe.py        # 产物：dist/SignPilot.exe（约 8 MB）
 ```
 
-- 双击 `SignPilot.exe`：启动本地控制台并自动打开浏览器
+- 双击 `SignPilot.exe` 打开独立控制台窗口。再次启动会唤醒已有窗口。
 - `SignPilot.exe demo --open`：一键演示
 - `SignPilot.exe mcp`：作为 MCP Server（stdio）运行
 - `SignPilot.exe serve --port 8765` / `report --json` 等 CLI 子命令同样可用
@@ -471,7 +476,7 @@ signpilot heal demo_station --apply    # 人工确认后应用
 **明确的边界与已知限制**
 
 - 本项目只用于自动化**你本人账号**的合法操作；不提供多账号刷分、验证码绕过、批量并发等能力。请遵守目标平台的服务条款。
-- 内置平台验证状态见顶部表格：Trae CN / Qoder CN 为代码声明支持，截至 2026-12-28 尚未复测真实账户的线上领取；WorkBuddy 已禁用。
+- 各平台实测范围见顶部表格。WorkBuddy 只在新版 Windows EXE 的桌面模式可用，请先打开官方客户端并登录。详见[使用说明](docs/QUICKSTART.md)。
 - “能力沙箱”是**策略级能力沙箱（非 OS 级隔离）**：只有白名单 / ACL / 断言 / 审计，不是操作系统级沙箱或进程隔离；开启 `command` / `python` 本地能力意味着信任本机代码。
 - 人工确认码仅以 SHA-256 保存在进程内存，明文只经桌面原生弹窗展示；确认后/重启即失效；不写入 HTML、日志、审计、URL、通知、SQLite 任何列或 `session.json`。API / MCP 的 `confirm` 布尔值、CLI `--yes` 不再具有授权效果；`cloud` 通道只允许 `risk: low` 且已有有效 consent 的能力。
 - **同用户权限的恶意进程**仍可通过截屏 / OCR 读取桌面弹窗中的 6 位确认码，或直接篡改同用户下的本地文件；确认码机制防的是远程/无 GUI 的 AI 与程序化签发，不是同用户本机进程隔离。
@@ -479,8 +484,8 @@ signpilot heal demo_station --apply    # 人工确认后应用
 - 每次演示单独保存，在目标目录已存在时另建带后缀的目录。正式账本、平台列表和自愈统计均不参与演示。
 - Windows 可执行文件**未签名**（Release 工作流支持可选的 Azure Trusted Signing，未配置时自动跳过）；**无自动更新机制**，请手动从 Releases 下载并核对 `SHA256SUMS.txt`。
 - 云端账本默认未验签降级（`verified=False`、`amount_real=0`），只有配置 `cloud.ledger_key` 且 HMAC 验签通过才计入真实到账。
-- 内置适配器风险等级硬编码：WorkBuddy `high`（已禁用），Trae CN / Qoder CN `medium`（每次领取都需本次确认码，即使已有 consent）。
-- 内置适配器中，WorkBuddy 因旧实现会动态执行 `~/.workbuddy` 下的外部脚本，已在 2.4.0 **禁用**；Trae CN / Qoder CN 读取本机客户端登录态、禁止跟随重定向并对错误信息脱敏，但仍属于依赖客户端私有协议的适配器，平台改版可能失效。
+- WorkBuddy 为 `high`，Trae CN 和 Qoder CN 为 `medium`。即使已有 consent，每次领取也必须输入本次确认码。
+- WorkBuddy 旧脚本入口保持禁用。新版通过 Windows UI Automation 操作经过安装路径及签名校验的客户端，不读取账号文件、不运行外部脚本。Trae CN 和 Qoder CN 会读取本机登录态，禁止跟随重定向并对错误信息脱敏。客户端或平台改版可能影响识别。
 - 网址自动检测最多保留 10 个候选，其中写操作路径只作为 POST 候选、不发送 GET 探测；写操作路径的默认成功断言仅按 HTTP 200，请在保存后补充业务码断言与二次核验。Chrome/Edge v20 加密 Cookie 无法从浏览器数据库读取，请使用「登录小窗口」。
 - SSRF 防护覆盖 IP 字面量与常见混淆写法（十进制/十六进制/八进制/简写 IPv4、IPv6、localhost 后缀）；HTTP 客户端默认 `allow_local=False`，在 `urlopen` 前解析 DNS 并校验全部 IP（解析失败 fail-closed），连接后用 `getpeername()` 复核对端 IP 防 DNS rebinding。
 - 账本 HMAC 密钥存于同一用户的 Vault：它能检测数据库行被静默篡改，但无法防御已经能以该用户身份解密 Vault 的攻击者。
@@ -578,9 +583,9 @@ python scripts/check_examples.py            # 校验示例能力与安全 lint
 **产品定位**：本地优先的 AI 工具每日额度管理助手；可信执行引擎作为底座，不急于拆成通用 Agent 框架。
 
 - [x] 可信执行引擎（Manifest 权限、Vault、6 位确认码、严格断言、二次核验、哈希链账本）
-- [x] 内置 AI 工具每日奖励：Trae CN / Qoder CN（中风险，每次确认）；WorkBuddy 已禁用
+- [x] 内置每日奖励支持 Trae CN、Qoder CN 和 Windows 桌面 EXE 的 WorkBuddy 加油站
 - [x] 桌面壳、定时、开机自启、通知、云端托管、MCP Server
-- [x] 演示数据隔离、脱敏诊断包、226 项离线测试
+- [x] 演示数据隔离、脱敏诊断包、293 项 Python 测试和 25 项页面逻辑测试
 - [x] **统一额度看板**支持今日进度、状态筛选、回执、刷新时间和 HTTP 配方明确映射的余额。
 - [ ] 用真实账户持续验证线上领取，在平台提供可靠余额接口后接入。
 - [x] 按刷新周期保留已领状态，提供本地刷新提醒、分类处理建议与手动版本检查。

@@ -74,7 +74,7 @@ class RunService:
         self._log_lock = threading.Lock()
         self.logs = deque(maxlen=300)
 
-    def query_status_one(self, rid: str, timeout: float = 6.0) -> Result:
+    def query_status_one(self, rid: str, timeout: float = 6.0, *, show_client: bool = False) -> Result:
         """公开的只读状态查询入口：不与领取并发执行，避免绕过 active 互斥。"""
         cap = self.registry.get(rid)
         if cap is None:
@@ -86,7 +86,7 @@ class RunService:
                 return Result(SKIPPED, "已有任务正在运行，请稍后再查询状态")
             self._scanning.add(rid)
         try:
-            result = self._execute(cap, "status", "local")
+            result = self._execute(cap, "status", "local", status_timeout=timeout, show_client=show_client)
             self.board.observe(cap, result)
             return result
         finally:
@@ -111,7 +111,7 @@ class RunService:
         self._cancel.set()
 
     # ---------- 渲染与请求 ----------
-    def _build_request(self, cap, step: dict, retries: int = 0):
+    def _build_request(self, cap, step: dict, retries: int = 0, timeout_limit=None):
         method = str(step.get("method") or "GET").upper()
         url = str(render_value(step.get("url") or "", cap, self.vault, self.settings))
         headers = render_value(step.get("headers") or {}, cap, self.vault, self.settings)
@@ -129,6 +129,8 @@ class RunService:
         if not ok:
             raise PolicyError(reason)
         timeout = float(self.settings.get("timeout_sec", 15))
+        if timeout_limit is not None:
+            timeout = min(timeout, timeout_limit)
         return self.http.request(method, url, headers=headers, json_body=json_body, body=body,
                                  timeout=timeout, retries=retries, allow_local=cap.allow_local)
 
@@ -167,7 +169,7 @@ class RunService:
         return num, 0
 
     # ---------- 单能力执行 ----------
-    def _execute(self, cap, action: str, runner: str) -> Result:
+    def _execute(self, cap, action: str, runner: str, status_timeout: float = 6.0, show_client: bool = False) -> Result:
         if self._cancel.is_set():
             return Result(SKIPPED, "任务已取消")
         ok, reason = self.policy.check_capability(cap, runner)
@@ -179,13 +181,13 @@ class RunService:
             return self._execute_command(cap)
         if cap.runtime == "python":
             if cap.trust == "builtin" and hasattr(cap, "run"):
-                return self._execute_builtin(cap, action)
+                return self._execute_builtin(cap, action, status_timeout, show_client)
             return Result(FAILED, "python 能力尚未启用，请使用 http 或 command", error_code=E_UNSUPPORTED)
         if action == "status":
-            return self._execute_status(cap)
+            return self._execute_status(cap, status_timeout)
         return self._execute_claim(cap)
 
-    def _execute_builtin(self, cap, action: str) -> Result:
+    def _execute_builtin(self, cap, action: str, status_timeout: float = 6.0, show_client: bool = False) -> Result:
         """执行内置本机适配器（WorkBuddy / Trae CN / Qoder CN），并做二次核验。"""
         t0 = time.time()
         adapter = cap.adapter
@@ -205,6 +207,8 @@ class RunService:
                 pass
 
         ctx = _Ctx(self.vault)
+        ctx.status_timeout = min(status_timeout, float(self.settings.get("timeout_sec", 15)))
+        ctx.show_client = show_client and action == "status" and getattr(cap, "desktop_only", False)
 
         def done(res: Result) -> Result:
             res.message = redact(res.message, self.vault)
@@ -355,7 +359,7 @@ class RunService:
             detail=detail,
         ))
 
-    def _execute_status(self, cap) -> Result:
+    def _execute_status(self, cap, timeout: float = 6.0) -> Result:
         t0 = time.time()
 
         def done(res: Result) -> Result:
@@ -366,7 +370,7 @@ class RunService:
         if not sr:
             return done(Result(SKIPPED, "该能力不支持只读状态查询"))
         try:
-            resp = self._build_request(cap, sr, retries=1)
+            resp = self._build_request(cap, sr, timeout_limit=timeout)
         except PolicyError as exc:
             return done(Result(FAILED, f"策略拒绝：{exc}", error_code=E_POLICY))
         except HttpError as exc:
@@ -536,9 +540,13 @@ class RunService:
 
             final_results = []
             for cap, res in pre_results + executed:
-                if action == "status":
+                # The carousel can rotate during confirmation. No click took
+                # place, so replace the stale offer without creating a receipt.
+                station_only = (cap.id == "workbuddy" and getattr(cap, "desktop_only", False)
+                                and res.status == SKIPPED and res.error_code == "WB_STATION")
+                if action == "status" or station_only:
                     self.board.observe(cap, res)
-                if action == "claim":
+                elif action == "claim":
                     self.board.forget(cap.id)
                     try:
                         self.ledger.record(cap, res, action=action, runner=runner)

@@ -132,6 +132,8 @@ class PolicyEngine:
         if cap.runtime == "http":
             return True, ""
         if cap.runtime == "python" and cap.trust == "builtin":
+            if getattr(cap, "desktop_only", False) and not cap.enabled:
+                return False, "该桌面平台已停用"
             if getattr(cap, "unavailable_reason", ""):
                 return False, cap.unavailable_reason
             if runner != "local":

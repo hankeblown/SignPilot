@@ -10,9 +10,9 @@ import urllib.request
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def http_json(port: int, path: str, method: str = "GET"):
+def http_json(port: int, path: str, method: str = "GET", timeout: float = 5):
     req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method=method)
-    with _OPENER.open(req, timeout=5) as r:
+    with _OPENER.open(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
 
 

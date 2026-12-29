@@ -198,6 +198,9 @@ main.wrap { margin-top: 36px; }
 .progress-note progress::-webkit-progress-value { background: var(--primary); border-radius: 6px; }
 .progress-note progress::-moz-progress-bar { background: var(--primary); border-radius: 6px; }
 .overview p { font-size: 14px; text-wrap: pretty; overflow-wrap: anywhere; }
+.progress-note .text-action { flex: none; color: var(--brand); gap: 3px; }
+.progress-note .text-action .ico { width: 15px; height: 15px; }
+#actionProgress { color: var(--brand); }
 .overview-actions { grid-area: actions; flex-wrap: wrap; justify-content: flex-end; gap: 12px; }
 .overview-actions .btn { padding: 10px 20px; min-height: 44px; border-radius: 10px; font-size: 15px; font-weight: 550; }
 .overview-actions .btn-primary { order: -1; }
@@ -224,6 +227,11 @@ main.wrap { margin-top: 36px; }
 .platforms { padding-bottom: 5px; }
 .platform-tools { gap: 18px; }
 .platform-tools .btn { background: transparent; }
+.btn.login-link { color: var(--brand); background: var(--accent-soft); border-color: transparent; font-weight: 600; }
+.btn.login-link:hover:not(:disabled) { color: var(--ink); background: var(--accent-line); border-color: transparent; }
+.client-entry { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; padding-block: 14px; }
+.client-entry + .client-entry { border-top: 1px solid var(--line); }
+.client-entry .svc-msg { margin-top: 2px; }
 .filters { display: flex; gap: 27px; margin-top: 15px; border-bottom: 1px solid var(--line); }
 .filters button { font-size: 14px; padding: 8px 0 13px; color: var(--muted); border-radius: 0; position: relative; }
 .filters button:hover, .filters [aria-pressed="true"] { color: var(--brand); }
@@ -255,15 +263,16 @@ main.wrap { margin-top: 36px; }
 .svc-avatar svg { stroke-width: 1.8; width: 22px; height: 22px; }
 .mark-qoder_cn { color: #6353c8; background: #f1efff; }
 .mark-trae_cn { color: var(--success); background: var(--success-soft); }
+.mark-workbuddy { color: var(--brand); background: var(--accent-soft); }
 .mark-demo_station { color: var(--brand); background: var(--accent-soft); }
 .mark-demo_reader { color: var(--amber); background: var(--sand); }
 [data-theme="dark"] .mark-qoder_cn { color: #b7acf9; background: #322e4f; }
-.disabled .svc-avatar { background: var(--soft); color: var(--muted); }
+.service.disabled .chip.off { color: var(--body); }
 .svc-main, .agent-main { min-width: 0; }
 .svc-name { font-size: 16px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
 .svc-msg { margin-top: 4px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
-.svc-actions { display: flex; align-items: center; justify-content: flex-end; }
-.svc-actions .btn { min-width: 68px; }
+.svc-actions { display: flex; align-items: center; justify-content: flex-end; min-width: 94px; }
+.svc-actions .btn { min-width: 94px; }
 .svc-actions .claim-one { color: var(--brand); background: var(--accent-soft); border-color: transparent; font-weight: 600; }
 .svc-actions .claim-one:hover:not(:disabled) { color: var(--ink); background: var(--accent-line); border-color: transparent; }
 .receipt { font-size: 17px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; max-width: 108px; text-align: right; }
@@ -283,7 +292,7 @@ main.wrap { margin-top: 36px; }
 }
 .tag { background: var(--soft); border-radius: 5px; padding: 2px 6px; font-size: 12px; }
 .chip .ico { width: 14px; height: 14px; stroke-width: 2; }
-.chip.ready, .chip.ok { color: var(--success); }
+.chip.ready, .chip.ok, .chip.done { color: var(--success); }
 .tag.brand { color: var(--brand); background: var(--accent-soft); }
 .chip.login, .chip.attention, .chip.retry { color: var(--amber); }
 .chip.err { color: var(--red); }
@@ -520,6 +529,9 @@ main.wrap { margin-top: 36px; }
 .form-row > .input, .form-row > .field, .quiet-times .field { flex: 1 1 145px; }
 .field { display: flex; flex-direction: column; gap: 6px; color: var(--body); font-size: 14px; font-weight: 500; min-width: 0; }
 .modal-body > .field { margin-top: 15px; }
+.approval-label { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
+#approvalCode { font-variant-numeric: tabular-nums; letter-spacing: .18em; }
+#approvalCode::placeholder { letter-spacing: normal; }
 .input {
   display: block;
   background: var(--card);
@@ -580,7 +592,8 @@ input.switch {
 .scope-title { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
 .guide-item p, .scope-meta, .cand-note { color: var(--muted); font-size: 13px; line-height: 1.8; margin-top: 4px; }
 .guide-item strong { color: var(--brand); }
-.scope code { color: var(--body); }
+.scope-meta { overflow-wrap: anywhere; }
+.scope-meta span { display: inline-block; color: var(--body); font-weight: 550; margin-right: 6px; }
 .scope .tag { background: var(--sand); color: var(--amber); }
 .inline-msg:empty, .hint:empty, .cand-list:empty, #aiResult:empty, .scope-meta:empty { display: none; }
 .inline-msg:not(:empty) { font-size: 13px; background: var(--soft); border-radius: var(--radius); padding: 12px 14px; overflow-wrap: anywhere; }
@@ -654,7 +667,8 @@ input.switch {
   .platform-tools { gap: 13px; }
   .service-line { gap: 8px; grid-template-columns: auto minmax(0, 1fr) 72px minmax(65px, auto) 28px; }
   .svc-avatar { width: 38px; height: 38px; }
-  .svc-actions .btn { min-width: 60px; padding-inline: 10px; }
+  .svc-actions, .svc-actions .btn { min-width: 88px; }
+  .svc-actions .btn { padding-inline: 10px; }
   .svc-name { font-size: 15px; }
   .svc-msg, .dev-meta { font-size: 12px; }
   .metrics > div { gap: 10px; }
@@ -743,7 +757,7 @@ input.switch {
   .platform-tools .text-action .ico { width: 16px; }
   .filters { margin-top: 10px; gap: 20px; }
   .filters button { font-size: 13px; padding: 8px 0 11px; }
-  .filters:has([data-filter="held"]:not([hidden])) { gap: 12px; justify-content: space-between; }
+  .filters:has([data-filter="login"]:not([hidden])) { gap: 10px; justify-content: space-between; }
   .service-line {
     grid-template-columns: auto minmax(0, 1fr) minmax(59px, auto) minmax(72px, auto) 26px;
     grid-template-areas: "avatar name status action chevron" "avatar name status action chevron";
@@ -758,7 +772,8 @@ input.switch {
   .service-line .chip { grid-area: status; }
   .service-line .svc-actions { grid-area: action; }
   .service-line .disclosure { grid-area: chevron; height: 38px; }
-  .svc-actions .btn { min-width: 54px; padding-inline: 8px; font-size: 12px; }
+  .svc-actions, .svc-actions .btn { min-width: 78px; }
+  .svc-actions .btn { padding-inline: 8px; font-size: 12px; }
   .chip { font-size: 12px; gap: 4px; }
   .service .chip:not(.done)::before { width: 5px; height: 5px; }
   .service-details { padding: 14px; }
@@ -807,7 +822,15 @@ input.switch {
   .quiet-times .input { padding-inline: 5px; }
   #agentModal .modal-actions .btn { font-size: 12px; padding-inline: 8px; }
 }
+@media (max-width: 535px), (min-width: 851px) and (max-width: 1020px) {
+  .platform-tools:has(.login-link:not([hidden])) .text-action span { display: none; }
+  .platform-tools:has(.login-link:not([hidden])) .text-action { width: 30px; }
+  .platform-tools:has(.login-link:not([hidden])) { gap: 7px; }
+}
 @media (max-width: 470px) {
+  .platform-tools:has(.login-link:not([hidden])) #btnAdd span { display: none; }
+  .platform-tools:has(.login-link:not([hidden])) #btnAdd { width: 32px; padding: 0; }
+  .client-entry { gap: 9px; }
   #dailyBars .bar-month { display: none; }
   .hero-copy { grid-template-areas: "date date" "title title" "progress progress" "actions actions"; row-gap: 6px; }
   .overview h1 { font-size: 24px; }
@@ -828,6 +851,8 @@ input.switch {
   .platform-tools { gap: 7px; }
 }
 @media (max-width: 370px) {
+  .platform-tools .login-link { padding-inline: 7px; }
+  .platform-tools .login-link .ico { display: none; }
   :root { --pad: 12px; }
   .wrap { width: calc(100% - 22px); }
   .topbar-inner { gap: 6px; }
@@ -845,7 +870,8 @@ input.switch {
   .service-line .chip { font-size: 11px; }
   .service-line { grid-template-columns: auto minmax(0, 1fr) auto minmax(46px, auto) 26px; }
   .bar-label { font-size: 11px; }
-  .svc-actions .btn { min-width: 44px; padding-inline: 6px; }
+  .svc-actions, .svc-actions .btn { min-width: 0; }
+  .svc-actions .btn { min-width: 52px; padding-inline: 6px; }
   .filters button { font-size: 12px; }
   .record .svc-avatar { display: none; }
   .record summary { grid-template-columns: minmax(0, 1fr) auto auto 17px; }

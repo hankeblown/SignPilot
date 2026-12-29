@@ -5,7 +5,7 @@ import os
 KNOWN_AGENTS = [
     {"key": "workbuddy", "name": "WorkBuddy", "recipe_id": "workbuddy", "support": "disabled",
      "dir_names": ["WorkBuddy", "workbuddy"], "reg_keywords": ["workbuddy"], "proc_names": ["workbuddy-app.exe", "workbuddy.exe"],
-     "color": "#4f7cff", "points_url": "", "note": "内置适配器已禁用，请使用网页配方"},
+     "color": "#4f7cff", "points_url": "", "note": "旧脚本已禁用，请在 SignPilot Windows 桌面版中使用 Buddy 加油站"},
     {"key": "trae_cn", "name": "Trae CN（国内版）", "recipe_id": "trae_cn", "support": "native",
      "dir_names": ["Trae CN", "TRAE SOLO CN"], "reg_keywords": ["trae cn"], "proc_names": ["trae cn.exe"],
      "color": "#00b96b", "points_url": "", "note": "内置支持每日签到积分，本机免配置"},

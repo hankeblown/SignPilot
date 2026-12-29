@@ -1,4 +1,4 @@
-"""Edge 专用 profile 窗口管理：通过 DevToolsActivePort 精准连接、关闭残留实例、新开页面与聚焦。
+"""Edge 专用 profile 窗口管理：通过 DevToolsActivePort 精准连接、关闭残留实例、启动与聚焦独立窗口。
 
 不依赖窗口标题，不读取其他进程命令行，绝不使用 taskkill /IM 影响用户个人浏览器。
 """
@@ -7,11 +7,12 @@ import socket
 import subprocess
 import time
 import urllib.parse
-import urllib.request
 
 from .cdp_client import CdpSession, http_json
 
-_NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+# Windows may wait more than two seconds to refuse a closed loopback port.
+# Only the local discovery probes use this limit. CDP commands keep their own timeouts.
+_PROBE_TIMEOUT = 0.25
 
 
 def _port_file(profile_dir: str) -> str:
@@ -64,35 +65,30 @@ def cleanup_profile_browser(profile_dir: str, timeout: float = 6.0):
     port = read_cdp_port(profile_dir)
     if not port:
         return
-    # 确认该端口活着再关
+    markers = (os.path.join(profile_dir, "DevToolsActivePort"), _port_file(profile_dir))
     try:
-        http_json(port, "/json/version")
-    except Exception:
-        # 陈旧文件，直接删除避免新实例读到旧端口
-        try:
-            os.remove(os.path.join(profile_dir, "DevToolsActivePort"))
-        except Exception:
-            pass
-        return
-    close_edge_on_port(port)
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        try:
-            http_json(port, "/json/version")
-            time.sleep(0.25)
-        except Exception:
-            break
-    try:
-        for dp in (os.path.join(profile_dir, "DevToolsActivePort"), _port_file(profile_dir)):
-            if os.path.isfile(dp):
-                os.remove(dp)
+        http_json(port, "/json/version", timeout=_PROBE_TIMEOUT)
     except Exception:
         pass
+    else:
+        close_edge_on_port(port)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                http_json(port, "/json/version", timeout=_PROBE_TIMEOUT)
+                time.sleep(0.15)
+            except Exception:
+                break
+    for marker in markers:
+        try:
+            os.remove(marker)
+        except OSError:
+            pass
 
 
 def launch_edge_app(edge_exe: str, profile_dir: str, app_url: str, debug_port: int = 0,
                     app_mode: bool = True, extra_args=None) -> tuple:
-    """启动（或复用）专用 profile Edge 并确保 app_url 页面存在，返回 (proc_or_none, cdp_port)。"""
+    """仅通过启动参数导航一次，返回进程与指定的调试端口。"""
     os.makedirs(profile_dir, exist_ok=True)
     if app_mode:
         cleanup_profile_browser(profile_dir)
@@ -119,62 +115,70 @@ def launch_edge_app(edge_exe: str, profile_dir: str, app_url: str, debug_port: i
         pass
 
     proc = subprocess.Popen(flags, creationflags=0x08000000)
-    cdp_port = 0
-    deadline = time.time() + 15
-    while time.time() < deadline:
-        try:
-            http_json(port, "/json/version")
-            cdp_port = port
-            break
-        except Exception:
-            time.sleep(0.2)
-
-    if cdp_port and app_mode:
-        # 确保目标页面真实存在且是我们要的 URL（防止复用旧实例时停留在旧错误页）
-        _ensure_page(cdp_port, app_url)
-    return proc, cdp_port
+    # 浏览器异步启动。入口会通过 302 清除一次性令牌，禁止另开普通网页补偿。
+    return proc, port
 
 
 def _list_pages(cdp_port: int) -> list:
     try:
-        tabs = http_json(cdp_port, "/json/list")
+        tabs = http_json(cdp_port, "/json/list", timeout=_PROBE_TIMEOUT)
         return [t for t in tabs if t.get("type") == "page"] if isinstance(tabs, list) else []
     except Exception:
         return []
 
 
-def _ensure_page(cdp_port: int, app_url: str):
-    for _ in range(30):
-        pages = _list_pages(cdp_port)
-        if any((t.get("url") or "").startswith(app_url) for t in pages):
-            return
-        time.sleep(0.25)
-    # 30 次里没自动出现则显式 /json/new（PUT）打开新页面
+def _is_app_page(url: str, app_url: str) -> bool:
+    """只认可启动地址和同一服务换取 Cookie 后的根页面。"""
+    if not url or not app_url:
+        return False
     try:
-        req = urllib.request.Request(
-            f"http://127.0.0.1:{cdp_port}/json/new?{urllib.parse.quote(app_url, safe='')}", method="PUT")
-        _NO_PROXY.open(req, timeout=4).read()
-    except Exception:
-        pass
+        actual = urllib.parse.urlsplit(url)
+        entry = urllib.parse.urlsplit(app_url)
+    except ValueError:
+        return False
+    return (actual.scheme == entry.scheme == "http" and actual.netloc == entry.netloc
+            and actual.path == entry.path == "/" and actual.query in ("", entry.query))
 
 
 def app_window_open(cdp_port: int, app_url: str) -> bool:
     """判断当前专用 profile 的浏览器里是否开着本应用的页面（用 URL 判定，绝不受错误页标题干扰）。"""
     if not cdp_port:
         return False
-    return any((t.get("url") or "").startswith(app_url) for t in _list_pages(cdp_port))
+    return any(_is_app_page(t.get("url"), app_url) for t in _list_pages(cdp_port))
+
+
+def app_browser_pid(cdp_port: int, app_url: str):
+    """Identify this app's actual browser after Edge hands off from its launcher."""
+    if not app_window_open(cdp_port, app_url):
+        return None
+    try:
+        version = http_json(cdp_port, "/json/version", timeout=_PROBE_TIMEOUT)
+        ws = version.get("webSocketDebuggerUrl", "")
+        if not ws.startswith(f"ws://127.0.0.1:{cdp_port}/devtools/browser/"):
+            return None
+        session = CdpSession(ws, timeout=_PROBE_TIMEOUT)
+        try:
+            processes = session.call("SystemInfo.getProcessInfo").get("processInfo", [])
+            for process in processes:
+                if process.get("type") == "browser" and int(process["id"]) > 0:
+                    return int(process["id"])
+        finally:
+            session.close()
+    except Exception:
+        # An unowned prompt is still available when the browser is closing.
+        return None
 
 
 def focus_app_page(cdp_port: int, app_url: str) -> bool:
     for t in _list_pages(cdp_port):
-        if (t.get("url") or "").startswith(app_url):
+        if _is_app_page(t.get("url"), app_url):
             try:
                 s = CdpSession(t["webSocketDebuggerUrl"], timeout=4)
-                s.call("Page.enable")
-                s.call("Page.bringToFront")
-                s.close()
-                # 尽量恢复最小化窗口
-                return True
+                try:
+                    s.call("Page.bringToFront")
+                    return True
+                finally:
+                    s.close()
             except Exception:
                 return False
     return False

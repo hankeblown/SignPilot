@@ -8,7 +8,7 @@ import threading
 from ..core import timeutil
 from ..core.assertion import dig
 from ..core.models import (
-    ALREADY, CLAIMED, DONE, FAILED, READY, UNAVAILABLE, UNVERIFIED,
+    ALREADY, CLAIMED, DONE, FAILED, READY, SKIPPED, UNAVAILABLE, UNVERIFIED,
     E_AUTH, E_POLICY, E_RATE, E_VERIFY,
 )
 
@@ -55,6 +55,12 @@ def _revision(cap):
 
 
 _BLOCKING = (E_AUTH, E_POLICY, E_RATE, E_VERIFY)
+_WINDOW_ERRORS = {"WB_CLOSED", "WB_BACKGROUND", "WB_HIDDEN", "WB_UNREADABLE",
+                  "WB_TIMEOUT", "WB_NO_OFFER", "WB_CHANGED", "WB_BLOCKED"}
+
+
+def _desktop_reward(cap):
+    return cap.id == "workbuddy" and getattr(cap, "desktop_only", False)
 
 
 def _stage(enabled, completed, missing, status, error, can_check):
@@ -70,6 +76,8 @@ def _stage(enabled, completed, missing, status, error, can_check):
         return "attention"
     if status == "UNKNOWN" and can_check:
         return "unchecked"
+    if status == SKIPPED and error == "WB_STATION":
+        return "station"
     return "ready" if status in (READY, "UNKNOWN") else "retry"
 
 
@@ -99,7 +107,16 @@ class DailyBoard:
         with self._lock, self.storage.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             hold = ("", "", "")
-            if status in (ALREADY, UNAVAILABLE, UNVERIFIED) or error in _BLOCKING:
+            if _desktop_reward(cap) and (error in _WINDOW_ERRORS or error == "WB_STATION"):
+                # A window can reopen or rotate to a different card in seconds.
+                # Keep a confirmed day or an in-flight operation, never a stale window.
+                previous = conn.execute(
+                    "SELECT hold_at,hold_status,hold_error FROM status_cache WHERE service_id=? AND revision=?",
+                    (cap.id, rev)).fetchone()
+                if previous and (previous["hold_status"] == ALREADY or
+                                 previous["hold_error"] in ("WB_BUSY", "WB_UNCERTAIN", E_POLICY, E_RATE, E_VERIFY)):
+                    hold = tuple(previous)
+            elif status in (ALREADY, UNAVAILABLE, UNVERIFIED) or error in _BLOCKING:
                 hold = (at, status, error)
             elif status != READY:
                 # A transient error cannot turn an earlier "already claimed"
@@ -150,14 +167,22 @@ class DailyBoard:
         fresh = at >= start and at.date() == now.date() and now - at < FRESH_FOR
         held = (held_at is not None and held_at.utcoffset() == now.utcoffset() and held_at <= now
                 and (held_at >= start or row["hold_error"] in (E_AUTH, E_POLICY)))
+        # Older versions persisted a window failure even after finding the station.
+        # Interpret these rows in place so upgrades do not require a cache reset.
+        if held and _desktop_reward(cap) and (row["hold_error"] in _WINDOW_ERRORS or
+                (row["hold_error"] == E_AUTH and row["error_code"] == "WB_STATION")):
+            held = False
         if not held and not fresh:
             return last_checked, None
         status, error = (row["hold_status"], row["hold_error"]) if held else (row["status"], row["error_code"])
         if held and held_at.date() != now.date() and status == ALREADY:
             # Yesterday's offer is still closed. It is not today's completion.
             status = UNAVAILABLE
+        # A passive check may see a closed window or an unrelated carousel
+        # card. Keep the time of the earlier verified state, not this attempt.
+        confirmed = held and _desktop_reward(cap) and status == ALREADY
         return last_checked, {
-            "at": at if fresh else held_at, "status": status, "error": error,
+            "at": held_at if confirmed or not fresh else at, "status": status, "error": error,
             "observed": row["status"] if fresh else status,
             "check_error": row["error_code"] if fresh else error,
             "quota": row.get("quota") if fresh else None,
@@ -185,6 +210,11 @@ class DailyBoard:
         elif check:
             status, error = check["status"], check["error"]
             completed = status == ALREADY
+            # A card may remain clickable while the client processes a prior claim.
+            # Only a definite receipt may resolve a missing acknowledgement today.
+            if (_desktop_reward(cap) and today and today["error_code"] == "WB_UNCERTAIN"
+                    and not completed):
+                status, error = UNVERIFIED, "WB_UNCERTAIN"
         if not cap.enabled or missing:
             status = "DISABLED" if not cap.enabled else "MISSING"
             check, error, completed = None, "", False

@@ -20,10 +20,11 @@ _AI_LOCK = threading.Lock()
 
 
 class ApiServer:
-    def __init__(self, runtime, port: int = 0, on_open_window=None, on_shutdown=None):
+    def __init__(self, runtime, port: int = 0, on_open_window=None, on_shutdown=None, on_open_client=None):
         self.runtime = runtime
         self.on_open_window = on_open_window
         self.on_shutdown = on_shutdown
+        self.on_open_client = on_open_client
         self.token = secrets.token_urlsafe(32)
         self.sessions = {}
         self._sessions_lock = threading.Lock()
@@ -58,6 +59,7 @@ class ApiServer:
         rep = rt.ledger.report(days=30)
         from .scheduler import next_run_info
         from . import autostart
+        from ..infra.client_login import CLIENTS
         try:
             auto_on = not rt.demo and autostart.is_enabled()
         except Exception:
@@ -70,6 +72,7 @@ class ApiServer:
             "active": rt.runner.active,
             "demo": rt.demo,
             "desktop": desktop,
+            "login_clients": list(CLIENTS) if self.on_open_client and not rt.demo else [],
             "windows_toasts_disabled": desktop and windows_toasts_disabled(),
             "pending_approval": rt.approvals.pending_summary(),
             "services": rt.state_services(),
@@ -247,6 +250,28 @@ class ApiServer:
                 if path == "/api/updates/check":
                     from ..app.updates import check_for_updates
                     return self._json(200, check_for_updates(__version__))
+                if path == "/api/client/open":
+                    from ..infra.client_login import CLIENTS
+                    if (not srv.on_open_client or rt.demo or not isinstance(body, dict)
+                            or set(body) != {"id"} or body["id"] not in CLIENTS):
+                        return self._json(400, {"ok": False, "message": "请在 Windows 桌面版中选择内置平台"})
+                    cap = rt.registry.get(body["id"])
+                    if not cap or cap.source_path != "builtin":
+                        return self._json(400, {"ok": False, "message": "只能打开内置平台的官方客户端"})
+                    result = srv.on_open_client(cap.id)
+                    message = {
+                        "opened": f"请在 {cap.name} 客户端完成登录",
+                        "missing": f"未找到 {cap.name}，请先安装官方客户端",
+                        "blocked": f"无法验证 {cap.name} 的安装文件，请手动打开官方客户端",
+                    }.get(result, f"未能打开 {cap.name}，请从开始菜单打开")
+                    return self._json(200, {"ok": result == "opened", "message": message})
+                if path == "/api/approval/redisplay":
+                    if srv.on_shutdown is None or rt.demo:
+                        return self._json(400, {"ok": False, "message": "请在 SignPilot 桌面版重新获取验证码"})
+                    if set(body) != {"approval_id"}:
+                        return self._json(400, {"ok": False, "message": "请使用当前授权请求"})
+                    answer = rt.approvals.redisplay(body["approval_id"])
+                    return self._json(200, answer)
                 if path == "/api/claim":
                     ids = body.get("ids")
                     # API 通道不接受 confirm 布尔值；人类确认只能通过桌面弹窗的 6 位确认码（approval_code）
@@ -260,6 +285,16 @@ class ApiServer:
                     return self._json(200, res)
                 if path == "/api/status":
                     ids = body.get("ids")
+                    if body.get("show_client") is True:
+                        cap = rt.registry.get("workbuddy")
+                        if (ids != ["workbuddy"] or not getattr(cap, "desktop_only", False)
+                                or not cap.enabled or rt.demo):
+                            return self._json(400, {"ok": False, "message": "只能切换到已启用的 WorkBuddy 客户端"})
+                        # Opening a tray window can require both a signed launcher
+                        # and a fresh UI Automation reader. Normal refresh stays at 6s.
+                        item = rt.runner.query_status_one(cap.id, timeout=9.0, show_client=True)
+                        return self._json(200, {"ok": True, "action": "status", "results": [
+                            {"service_id": cap.id, "name": cap.name, **item.to_dict()}]})
                     res = rt.runner.run(ids=ids, action="status")
                     return self._json(200, res)
                 if path == "/api/heal":
@@ -495,14 +530,22 @@ class ApiServer:
                 if path == "/api/agents/scan":
                     from ..infra.agent_scan import scan_installed_agents
                     res = scan_installed_agents()
+                    wb = rt.registry.get("workbuddy")
+                    if getattr(wb, "desktop_only", False):
+                        for item in res["installed"]:
+                            if item.get("recipe_id") == "workbuddy":
+                                item.update(support="native", note=wb.description)
                     return self._json(200, {"ok": True, **res})
                 if path == "/api/agents/check":
-                    ids = [str(x) for x in (body.get("ids") or []) if str(x).strip()]
+                    ids = list(dict.fromkeys(str(x).strip() for x in (body.get("ids") or []) if str(x).strip()))
                     if not ids:
                         return self._json(200, {"ok": True, "results": {}})
                     # 只读状态查询：每个适配器独立线程 + 超时（部分客户端探测较慢，不能阻塞界面）
                     out = {}
-                    timeout = float(body.get("timeout") or 6.0)
+                    try:
+                        timeout = max(1.0, min(6.0, float(body.get("timeout") or 6.0)))
+                    except (TypeError, ValueError):
+                        return self._json(400, {"ok": False, "message": "查询时限无效"})
 
                     def _one(rid):
                         cap = rt.registry.get(rid)
@@ -510,7 +553,7 @@ class ApiServer:
                             out[rid] = {"service_id": rid, "status": "FAILED", "message": "未找到该能力"}
                             return
                         try:
-                            res = rt.runner.query_status_one(rid)
+                            res = rt.runner.query_status_one(rid, timeout=timeout)
                             out[rid] = {"service_id": rid, "name": cap.name, **res.to_dict()}
                         except Exception as exc:
                             out[rid] = {"service_id": rid, "status": "FAILED", "message": str(exc)[:120]}
@@ -520,16 +563,17 @@ class ApiServer:
                         t = threading.Thread(target=_one, args=(rid,), daemon=True)
                         t.start()
                         threads.append((rid, t))
-                    deadline = time.time() + max(1.0, timeout)
+                    deadline = time.monotonic() + timeout
                     for rid, t in threads:
-                        t.join(max(0.0, deadline - time.time()))
+                        t.join(max(0.0, deadline - time.monotonic()))
+                    results = out.copy()
                     for rid, _t in threads:
-                        if rid not in out:
-                            out[rid] = {
+                        if rid not in results:
+                            results[rid] = {
                                 "service_id": rid, "status": "FAILED", "error_code": "TIMEOUT",
                                 "message": "查询超时（客户端响应较慢），可稍后重试或直接领取",
                             }
-                    return self._json(200, {"ok": True, "results": out})
+                    return self._json(200, {"ok": True, "results": results})
                 if path == "/api/cloud/prepare":
                     from ..app.export_service import prepare_cloud_bundle
                     return self._json(200, prepare_cloud_bundle(rt))
@@ -545,8 +589,9 @@ class ApiServer:
                 if path == "/api/shutdown":
                     if srv.on_shutdown is None:
                         return self._json(400, {"ok": False, "message": "当前模式不支持退出"})
+                    self._json(200, {"ok": True})
                     threading.Thread(target=srv.on_shutdown, daemon=True).start()
-                    return self._json(200, {"ok": True})
+                    return
                 return self._json(404, {"ok": False, "message": "未知接口"})
 
             # ---------- 静态资源 ----------

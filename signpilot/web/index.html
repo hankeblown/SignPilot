@@ -24,6 +24,7 @@
       <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
       <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
       <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+      <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></symbol>
       <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
       <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M3 12h18"/></symbol>
@@ -80,11 +81,12 @@
           <div class="progress-note">
             <progress id="dailyProgress" aria-label="今日平台完成进度" value="0" max="1" hidden></progress>
             <p id="todayNote">正在读取本机数据…</p>
+            <p id="actionProgress" role="status" hidden></p>
+            <button class="text-action" id="btnNext" hidden><span id="nextLabel"></span><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></button>
           </div>
           <div class="overview-actions">
-            <button class="btn btn-primary" id="btnClaimAll" hidden disabled><svg class="ico" aria-hidden="true"><use href="#i-gift"/></svg><span id="claimLabel">领取积分</span></button>
-            <button class="btn btn-primary" id="btnCheck" disabled><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg><span id="checkLabel">查询状态</span></button>
-            <button class="btn btn-primary" id="btnNext" hidden><span id="nextLabel"></span><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+            <button class="btn btn-primary" id="btnClaimAll" disabled><svg class="ico" aria-hidden="true"><use href="#i-gift"/></svg><span id="claimLabel">一键领取</span></button>
+            <button class="btn" id="btnCheck" disabled><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg><span id="checkLabel">刷新状态</span></button>
           </div>
         </div>
       </section>
@@ -94,16 +96,17 @@
           <div class="card-head">
             <h2>我的平台<span class="count" id="platformCount"></span></h2>
             <div class="platform-tools">
+              <button class="btn btn-sm login-link" id="btnPlatformLogin" title="登录官方客户端" aria-label="平台登录" disabled hidden><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg><span>平台登录</span></button>
               <button class="text-action" id="btnScanAgents" title="扫描本机" aria-label="扫描本机" disabled><svg class="ico" aria-hidden="true"><use href="#i-scan"/></svg><span>扫描本机</span></button>
               <button class="btn btn-sm" id="btnAdd" title="添加平台" aria-label="添加平台" disabled><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg><span>添加平台</span></button>
             </div>
           </div>
           <div class="filters" id="filters" aria-label="筛选平台" role="group">
-            <button data-filter="active" aria-pressed="true">已启用</button>
-            <button data-filter="todo" aria-pressed="false">待处理</button>
-            <button data-filter="held" aria-pressed="false" hidden>需关注</button>
+            <button data-filter="all" aria-pressed="true">全部</button>
+            <button data-filter="ready" aria-pressed="false">可领取</button>
+            <button data-filter="login" aria-pressed="false" hidden>需登录</button>
             <button data-filter="done" aria-pressed="false">已完成</button>
-            <button data-filter="off" aria-pressed="false">已停用</button>
+            <button data-filter="off" aria-pressed="false" hidden>未启用</button>
           </div>
           <div id="serviceList" class="service-list"></div>
           <span class="sr-only" id="svcCount" aria-live="polite"></span>

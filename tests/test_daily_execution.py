@@ -62,11 +62,11 @@ class TestDailyExecution(RuntimeCase):
         execute = run._execute
         attempts = []
 
-        def in_progress(cap, action, runner):
+        def in_progress(cap, action, runner, **kwargs):
             if action == "status":
                 attempts.append(run.run(ids=[DEMO_ID]))
                 raise RuntimeError("interrupted scan")
-            return execute(cap, action, runner)
+            return execute(cap, action, runner, **kwargs)
 
         with mock.patch.object(run, "_execute", side_effect=in_progress):
             with self.assertRaisesRegex(RuntimeError, "interrupted"):

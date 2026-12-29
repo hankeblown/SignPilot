@@ -5,6 +5,6 @@
 入口：桌面应用 / CLI / 本地 Web 控制台 / MCP Server。
 """
 
-__version__ = "2.6.2"
+__version__ = "2.6.6"
 APP_NAME = "SignPilot"
 TAGLINE = "自动领取 AI 工具的每日免费积分与额度，真实到账可验证，密钥和数据只留在本机。"

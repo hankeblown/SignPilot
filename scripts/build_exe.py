@@ -16,10 +16,40 @@
     SignPilot.exe report --json
 """
 import os
+import shutil
 import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def build_workbuddy(folder, test_source=None):
+    """Embed the OS UI Automation interfaces at build time. No SDK on user machines."""
+    framework = os.path.join(os.environ["SystemRoot"], "Microsoft.NET", "Framework64", "v4.0.30319")
+    compiler = os.path.join(framework, "csc.exe")
+    os.makedirs(folder, exist_ok=True)
+    sdk = os.path.join(os.environ["ProgramFiles(x86)"], "Microsoft SDKs", "Windows", "v10.0A", "bin")
+    importer = shutil.which("tlbimp.exe")
+    if not importer:
+        candidates = [os.path.join(sdk, "NETFX " + version + " Tools", "x64", "TlbImp.exe")
+                      for version in ("4.8.1", "4.8", "4.7.2")]
+        importer = next((path for path in candidates if os.path.isfile(path)), None)
+    if not importer:
+        raise RuntimeError("请安装 .NET Framework 4.8 SDK（需要 TlbImp.exe）")
+    interop = os.path.join(folder, "Interop.UIAutomationClient.dll")
+    subprocess.run([importer, os.path.join(os.environ["SystemRoot"], "System32", "UIAutomationCore.dll"),
+                    "/nologo", "/silent", "/namespace:UIAutomationClient", "/out:" + interop], check=True)
+    output = os.path.join(folder, "WorkBuddyBridge.exe")
+    sources = [os.path.join(ROOT, "signpilot", "infra", name)
+               for name in ("WorkBuddyBridge.cs", "ClientLauncher.cs")]
+    if test_source:
+        sources.extend(["/main:WorkBuddyChecks", str(test_source)])
+        sources.append("/reference:" + os.path.join(framework, "System.Xaml.dll"))
+        sources.extend(["/reference:" + os.path.join(framework, "WPF", dll + ".dll")
+                        for dll in ("PresentationCore", "PresentationFramework", "UIAutomationTypes", "WindowsBase")])
+    subprocess.run([compiler, "/nologo", "/codepage:65001", "/optimize+", "/target:exe", "/out:" + output,
+                    "/link:" + interop, *sources], check=True)
+    return output
 
 
 def windows_version_file() -> str:
@@ -59,6 +89,7 @@ def main() -> int:
     name = os.environ.get("SIGNPILOT_EXE_NAME", "SignPilot")
     sep = ";" if os.name == "nt" else ":"
     web_dir = os.path.join(ROOT, "signpilot", "web")
+    bridge = build_workbuddy(os.path.join(ROOT, "build", "native")) if os.name == "nt" else None
     cmd = [
         sys.executable, "-m", "PyInstaller",
         "--noconfirm", "--clean", "--onefile", "--console",
@@ -67,6 +98,7 @@ def main() -> int:
         f"--name={name}",
         "--paths", ROOT,
         "--add-data", f"{web_dir}{sep}signpilot/web",
+        *(["--add-binary", f"{bridge}{sep}signpilot/infra"] if bridge else []),
         "--hidden-import", "signpilot.interfaces.http_api",
         "--hidden-import", "signpilot.interfaces.demo",
         "--hidden-import", "signpilot.interfaces.mcp_server",

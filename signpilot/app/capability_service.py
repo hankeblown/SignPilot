@@ -17,6 +17,7 @@ class CapabilityService:
     def __init__(self, dirs: List[str], include_builtins: bool = True):
         self.dirs = [str(d) for d in dirs]
         self.include_builtins = include_builtins
+        self.workbuddy_client = None
         self._items: Dict[str, Capability] = {}
         self._errors: Dict[str, str] = {}
         self.settings = None
@@ -48,7 +49,7 @@ class CapabilityService:
         if self.include_builtins:
             try:
                 from ..builtin.adapters import builtin_capabilities
-                for cap in builtin_capabilities():
+                for cap in builtin_capabilities(self.workbuddy_client):
                     items[cap.id] = cap
             except Exception as exc:  # 适配器加载失败不应影响 YAML 能力
                 errors["builtin_adapters"] = str(exc)

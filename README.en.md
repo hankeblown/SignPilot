@@ -16,9 +16,9 @@
   <a href="README.md">简体中文</a>
 </p>
 
-> **The current source** separates daily tasks, reward history and developer tools. Start with the isolated demo. Review each permission before claiming from a live account.
+> **SignPilot v2.6.6** separates daily tasks, reward history and developer tools. Start with the isolated demo. Review each permission before claiming from a live account.
 >
-> **Windows v2.6.2** remains an experimental developer release with the previous interface. The redesigned dashboard has not shipped yet. [Windows download and checksums](https://github.com/hankeblown/SignPilot/releases/tag/v2.6.2) · [Changelog](CHANGELOG.md)
+> **Windows v2.6.6** adds client sign-in, one-click claims and silent WorkBuddy checks. Built-in platform integrations remain experimental. [Windows download and checksums](https://github.com/hankeblown/SignPilot/releases/tag/v2.6.6) · [Changelog](CHANGELOG.md)
 
 ---
 
@@ -26,8 +26,8 @@
 
 The dashboard answers three questions.
 
-1. **What is left to do?** Check daily progress, pending actions, previous receipts and configured refresh times. A refresh queries supported platforms in the current view. Balances stay in memory for up to five minutes. Eligibility is stored separately and survives restarts until the next platform refresh or local day boundary. A status check never adds a reward receipt.
-2. **Which actions will run?** Check supported platforms first. The batch button targets ready platforms in the current view, including recipes that cannot check status in advance. Retry failed claims individually. First-time and medium or high-risk claims require a one-time code from the native desktop dialog.
+1. **What is left to do?** Check daily progress, previous receipts and configured refresh times. In the Windows app, [平台登录](docs/assets/login-clients.png) opens the official WorkBuddy, Trae CN or Qoder CN client. Sign in there and return to refresh that platform. Disabled platforms stay visible under **全部** and can be enabled separately. A status check never adds a reward receipt. Balances stay in memory for up to five minutes.
+2. **Which actions will run?** The **一键领取** button checks pending platforms in the current view and claims eligible rewards. Recipes that lack a status check can run directly. **刷新状态** only reads status. Both actions leave WorkBuddy in place and skip it if the daily card is unavailable. To show the client and select its daily card, expand WorkBuddy and click **查看加油站**. Retry failed claims individually. First-time and medium or high-risk claims require a one-time code from the native desktop dialog. If the dialog is missing, select **重新获取验证码**. This replaces the code without submitting a claim.
 3. **What did I receive?** The dashboard keeps verified rewards separate from account balances. A missing balance stays unknown. Click a chart date to review its receipts. Reward history supports text, date and outcome filters across the full ledger. Developer tools contain MCP configuration, permissions, audit and logs.
 
 **What it does not do**: no cookie selling, account sharing, multi-account farming, or CAPTCHA bypass; it does not promise support for every AI tool — see the table below for built-in platforms and their verification status. Other platforms can be added via cURL import, URL detection, or the login capture window.
@@ -36,7 +36,7 @@ The dashboard answers three questions.
 
 ## Real usage
 
-<p align="center"><img src="docs/assets/dashboard.png" alt="Unreleased SignPilot dashboard with two platforms awaiting a status check" width="96%" /></p>
+<p align="center"><img src="docs/assets/dashboard.png" alt="SignPilot dashboard with one-click claiming and three simulated platforms" width="96%" /></p>
 
 [Dark theme](docs/assets/dashboard-dark.png) · [Narrow layout](docs/assets/dashboard-mobile.png) · [Reward history](docs/assets/dashboard-advanced.png) · [Simulated rewards](docs/assets/daily-board.png)
 
@@ -46,11 +46,11 @@ The dashboard answers three questions.
 
 ## Supported platforms & verification status
 
-| Platform | What it does | Risk / approval | Verification status (as of 2026-12-28) |
+| Platform | What it does | Risk / approval | Verification status (as of 2026-12-29) |
 |---|---|---|---|
 | **Trae CN** | Reads local login state, claims daily check-in credits, supports status query and verification | Medium: 6-digit code on every claim | Campaign status supported. Live claims still need verification |
 | **Qoder CN** | Activity status and daily claim. The adapter uses 10:00 (UTC+8) as a reference | Medium risk, code required on every claim | Offline tests cover campaign matching and reported amounts |
-| **WorkBuddy** | Former daily check-in adapter | High: disabled (old implementation executed external scripts) | Disabled; use a web recipe or login capture window |
+| **WorkBuddy** | New Windows desktop builds recognize the daily reward card in the official client | High risk, code required on every claim | Status checked with 5.13.2. Claims tested with an offline UI fixture. A live claim through this build remains unverified |
 | **Any HTTP platform** | cURL import, URL auto-detection, login capture window; cloud hosting supported | Runs under permissions you declare | User-added; depends on the target site's current API |
 | **Demo platforms** | Simulated rewards and balances, API changes and retries | Local simulation in a separate directory | Covered by offline tests |
 
@@ -73,9 +73,9 @@ The dashboard answers three questions.
 
 1. Double-click `SignPilot.exe`: opens the local console (standalone Edge window, tray-resident; closing the window keeps it running).
 2. Click **Try demo (mock data)**: walks through failure → bounded self-healing → claim → second verification → idempotency → hash-chain check in an isolated directory (does not touch the real ledger).
-3. Sign in to the local Trae CN or Qoder CN client. In v2.6.2, click **Refresh status** (刷新状态), check the enabled platforms, then click **Claim pending** (领取待办). Verify the scope before entering the six-digit code. Scheduling follows the computer’s clock and still requires confirmation for these two adapters.
+3. Choose **Platform sign-in** (平台登录) to open the official client. After signing in, return to SignPilot and select **Refresh after sign-in** (我已登录，刷新状态). Review the enabled platforms and click **Claim all** (一键领取). Check the scope before entering the six-digit code when prompted.
 
-Desktop refresh reminders are off by default. They use the platform's refresh time and never query or claim rewards. The unreleased source also supports optional quiet hours on the computer's local clock. Reminders skipped during quiet hours are never replayed.
+Desktop refresh reminders are off by default. They use the platform's refresh time and never query or claim rewards. Set optional quiet hours using your computer's local time. Reminders skipped during quiet hours are never replayed.
 
 **Option B: run from source (Python 3.9+, zero runtime dependencies)**
 

@@ -3,13 +3,14 @@
 安全模型：
 - request() 生成 6 位数字确认码，内存中只保存 SHA-256；明文码只交给注入的 prompter
   （桌面壳原生弹窗）展示给人类，不返回给调用方，不写磁盘、日志、审计、SQLite。
-- 同一时间最多一个 pending 审批；同 (ids, hashes) 10 秒内复用同一 pending。
+- 同一时间最多一个 pending 审批。同范围且弹窗仍打开时，10 秒内复用同一次请求。
 - confirm(approval_id, code) 连续输错 5 次即作废；成功后签发一次性、短时效、绑定 ids 与权限指纹的 token。
 - 没有任何 HTTP 端点 / MCP 工具 / CLI 参数可以在不输入确认码的情况下签发 token。
 """
 import hashlib
 import copy
 import hmac
+import math
 import secrets
 import threading
 import time
@@ -22,6 +23,7 @@ MAX_TTL = 120.0
 MAX_ATTEMPTS = 5
 REUSE_WINDOW = 10.0
 TOKEN_TTL = 60.0
+DESKTOP_CHANNELS = ("api", "desktop", "schedule")
 
 
 def _sha256(text: str) -> str:
@@ -57,7 +59,10 @@ class ApprovalService:
         now = time.time()
         with self._lock:
             p = self._pending
+            desktop = channel in DESKTOP_CHANNELS
             if (p and p.get("status") == "pending" and p["exp"] > now
+                    and (p["channel"] in DESKTOP_CHANNELS) == desktop
+                    and not (desktop and (p.get("prompt_closed") or p.get("prompt_shown") is False))
                     and set(p["ids"]) == set(id_list) and p["hashes"] == hash_map
                     and (now - p["created_at"]) < REUSE_WINDOW):
                 return {
@@ -66,30 +71,59 @@ class ApprovalService:
                     "services": list(p["ids"]),
                     "prompt_shown": bool(p.get("prompt_shown")),
                 }
-            approval_id = secrets.token_hex(12)
-            code = "%06d" % secrets.randbelow(1_000_000)
-            entry = {
-                "approval_id": approval_id,
-                "code_hash": _sha256(code),
-                "ids": list(id_list),
-                "hashes": dict(hash_map),
-                "summary": list(summary or []),
-                "ttl": ttl_f,
-                "created_at": now,
-                "exp": now + ttl_f,
-                "attempts": 0,
-                "status": "pending",
-                "channel": str(channel or ""),
-            }
-            self._pending = entry
-            prompter = self.prompter
+            entry, code = self._new_locked(id_list, hash_map, summary, ttl_f, channel, now)
+        return self._present(entry, code)
+
+    def _new_locked(self, ids, hashes, summary, ttl, channel, now):
+        code = "%06d" % secrets.randbelow(1_000_000)
+        if self._pending:
+            previous = self._pending
+            if hmac.compare_digest(previous["code_hash"], _sha256(code)):
+                code = "%06d" % ((int(code) + 1) % 1_000_000)
+            previous["code_hash"] = ""
+            previous["status"] = "replaced"
+        entry = {
+            "approval_id": secrets.token_hex(12), "code_hash": _sha256(code),
+            "ids": list(ids), "hashes": dict(hashes), "summary": copy.deepcopy(summary or []),
+            "ttl": ttl, "created_at": now, "exp": now + ttl, "attempts": 0,
+            "status": "pending", "channel": str(channel or ""),
+        }
+        self._pending = entry
+        return entry, code
+
+    def redisplay(self, approval_id: str) -> dict:
+        """Replace only this live desktop challenge. Never call the runner or issue a token."""
+        with self._lock:
+            p = self._pending
+            now = time.time()
+            if (not p or not isinstance(approval_id, str) or p["approval_id"] != approval_id
+                    or p["status"] != "pending" or p["exp"] <= now
+                    or p["channel"] not in DESKTOP_CHANNELS):
+                raise PolicyError("授权已过期或已变更，请关闭窗口后重新发起领取")
+            entry, code = self._new_locked(p["ids"], p["hashes"], p["summary"], p["ttl"], p["channel"], now)
+            entry["attempts"] = p["attempts"]
+        return self._present(entry, code)
+
+    def prompt_closed(self, approval_id: str):
+        """A dismissed code remains usable, but cannot stand in for a new dialog."""
+        with self._lock:
+            if self._pending and self._pending["approval_id"] == approval_id:
+                self._pending["prompt_closed"] = True
+
+    def _present(self, entry, code):
+        # Do not hold the service lock while a native window opens or closes.
+        prompter = self.prompter
+        ttl_f = entry["ttl"]
+        approval_id = entry["approval_id"]
+        summary = entry["summary"]
+        id_list = entry["ids"]
         info = {
             "approval_id": approval_id,
             "expires_in": int(ttl_f),
             "services": [s.get("service") if isinstance(s, dict) else str(s) for s in (summary or [])] or list(id_list),
             "summary": list(summary or []),
             "ttl": int(ttl_f),
-            "channel": str(channel or ""),
+            "channel": entry["channel"],
         }
         shown = False
         if callable(prompter):
@@ -98,10 +132,19 @@ class ApprovalService:
             except Exception:
                 shown = False
         with self._lock:
-            if self._pending is entry:
-                entry["prompt_shown"] = shown
-        return {"ok": True, "approval_id": approval_id, "expires_in": int(ttl_f),
+            if self._pending is not entry or not self.is_pending(approval_id):
+                raise PolicyError("授权已过期或已变更，请重新发起领取")
+            entry["prompt_shown"] = shown
+            remaining = max(1, min(int(ttl_f), math.ceil(entry["exp"] - time.time())))
+        return {"ok": True, "approval_id": approval_id, "expires_in": remaining,
                 "reused": False, "services": list(id_list), "prompt_shown": shown}
+
+    def is_pending(self, approval_id: str) -> bool:
+        """Check the lifetime of this particular native prompt, even as it opens."""
+        with self._lock:
+            p = self._pending
+            return bool(p and p["approval_id"] == approval_id and p["status"] == "pending"
+                        and time.time() < p["exp"])
 
     def pending_summary(self):
         """Resume a visible desktop prompt without issuing or revealing a code."""
@@ -109,10 +152,13 @@ class ApprovalService:
             p = self._pending
             now = time.time()
             if (not p or not p.get("prompt_shown") or p["status"] != "pending"
-                    or p["exp"] <= now or p["channel"] not in ("desktop", "api", "schedule")):
+                    or p["exp"] <= now or p["channel"] not in DESKTOP_CHANNELS):
                 return None
-            return {"approval_id": p["approval_id"], "expires_in": max(1, int(p["exp"] - now)),
-                    "scopes": copy.deepcopy(p["summary"])}
+            summary = {"approval_id": p["approval_id"], "expires_in": max(1, int(p["exp"] - now)),
+                       "scopes": copy.deepcopy(p["summary"])}
+            if p.get("prompt_closed"):
+                summary["window_closed"] = True
+            return summary
 
     # ---------- 确认码换一次性 token ----------
     def _confirm_locked(self, approval_id: str, code: str, now: float) -> str:

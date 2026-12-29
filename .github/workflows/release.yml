@@ -101,10 +101,10 @@ jobs:
 
             下载 `SignPilot.exe`，双击打开本地控制台。升级前请先从系统托盘退出旧版本。用 `Get-FileHash .\SignPilot.exe -Algorithm SHA256` 对照附件 `SHA256SUMS.txt`。未配置 Azure Trusted Signing 时文件未签名。
 
-            - 已领取的查询结果可以跨重启保留，余额缓存过期后不会重新加入待办。执行前还会复核一次领取范围。
-            - 「待跟进」集中显示等待刷新、需要登录和待核验的平台。全部完成后可看到今日已核验到账合计。
-            - 扫描本机与查询平台分开操作。桌面端可以单独开启刷新提醒，默认关闭。
-            - 在设置页手动检查新版本。首次启动新增本机状态缓存表，保留已有账本。
+            - 首页提供「平台登录」「刷新状态」和「一键领取」。可在「领取记录」按日期、平台和结果查找明细。
+            - WorkBuddy 默认静默查询，不启动客户端、不切换窗口。每日奖励卡片不可见时跳过。要主动切换到卡片，请展开平台详情并点击「查看加油站」。
+            - 修复重复打开网页、WorkBuddy 查询误报超时和验证码窗口被遮挡的问题。未收到回执时不会自动重发领取请求。
+            - 刷新提醒默认关闭，可在「设置 → 通知」中开启并设置免打扰时段。
             - [快速开始](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/QUICKSTART.md) · [配方说明](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/CAPABILITY_SPEC.md)
 
   publish-pypi:

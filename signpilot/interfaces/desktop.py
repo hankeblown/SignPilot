@@ -11,6 +11,7 @@ import time
 
 from ..core.models import OK_STATUSES
 from ..infra import edge_win
+from ..infra.native_dialog import desktop_prompter
 from ..infra.notify import send_desktop_popup
 from .http_api import ApiServer
 from .scheduler import DailyScheduler, RefreshReminders
@@ -147,6 +148,60 @@ def _cloud_ledger_loop(runtime, stop_event, interval_sec: float = 6 * 3600):
             waited += 5.0
 
 
+class MainWindow:
+    """Only one app-mode launch may be in flight, including tray / second-EXE wakes."""
+
+    def __init__(self, profile):
+        self.profile = profile
+        self._lock = threading.Lock()
+        self._proc = None
+        self._port = 0
+        self._starting_until = 0.0
+        self._closed = False
+
+    def browser_pid(self, url):
+        proc = self._proc
+        if not self._closed and proc is not None:
+            browser_pid = edge_win.app_browser_pid(self._port, url)
+            if browser_pid:
+                return browser_pid
+            if proc.poll() is None:
+                return proc.pid
+            return edge_win.app_browser_pid(self._port, url)
+
+    def open(self, url):
+        with self._lock:
+            if self._closed:
+                return
+            if time.monotonic() < self._starting_until and (self._proc is None or self._proc.poll() is None):
+                return
+            if edge_win.app_window_open(self._port, url):
+                edge_win.focus_app_page(self._port, url)
+                return
+            edge = _find_edge()
+            if not edge:
+                import webbrowser
+                webbrowser.open(url)
+            else:
+                self._proc, self._port = edge_win.launch_edge_app(edge, self.profile, url)
+            self._starting_until = time.monotonic() + 2.0
+
+    def close(self):
+        with self._lock:
+            self._closed = True
+            if not self._proc:
+                return
+            try:
+                edge_win.cleanup_profile_browser(self.profile, timeout=3.0)
+            except Exception:
+                pass
+            if self._proc.poll() is None:
+                try:
+                    self._proc.terminate()
+                except OSError:
+                    pass
+
+
 def run_desktop(runtime, background: bool = False, open_window: bool = True,
                 autorun: bool = False, port: int = 0) -> int:
     mutex = _acquire_mutex(runtime)
@@ -155,50 +210,21 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
             wake_existing(runtime)
         return 0
 
-    state = {"exit": False, "window": None, "tray": None, "scheduler": None, "srv": None,
+    if not runtime.demo:
+        from ..infra.workbuddy_win import desktop_client
+        runtime.registry.workbuddy_client = desktop_client()
+        runtime.registry.scan()
+
+    state = {"tray": None, "scheduler": None, "srv": None,
              "sync_stop": threading.Event()}
 
-    def desktop_prompt(info, code):
-        """桌面壳是唯一能把 6 位确认码展示给人类的位置：托盘气泡提醒 + 原生 MessageBoxW。"""
-        try:
-            names = "、".join(
-                str(s.get("name") or s.get("service") or "")
-                for s in (info.get("summary") or []) if isinstance(s, dict)
-            )
-            if state.get("tray"):
-                state["tray"].notify_balloon("SignPilot 请求授权", f"{names or '能力'} 需要人工确认，确认码请查看桌面弹窗。")
-        except Exception:
-            pass
-        from ..infra.native_dialog import show_approval_code
-        return show_approval_code(info, code)
-
-    runtime.approvals.prompter = desktop_prompt
-    lock = threading.Lock()
-    win_lock = threading.Lock()
-    profile = os.path.join(runtime.home, "edge-profile")
-    win_info = {"cdp_port": 0, "url": ""}
-
-    def app_url() -> str:
-        srv = state["srv"]
-        return f"http://127.0.0.1:{srv.port}/?token={srv.token}"
+    window = MainWindow(os.path.join(runtime.home, "edge-profile"))
+    runtime.approvals.prompter = desktop_prompter(
+        runtime.approvals, state["sync_stop"], lambda: window.browser_pid(srv.url))
 
     def open_main_window():
-        with win_lock:
-            if state["exit"] or not state["srv"]:
-                return
-            url = win_info["url"] or app_url()
-            if edge_win.app_window_open(win_info["cdp_port"], url):
-                edge_win.focus_app_page(win_info["cdp_port"], url)
-                return
-            edge = _find_edge()
-            if not edge:
-                import webbrowser
-                webbrowser.open(url)
-                return
-            proc, cdp_port = edge_win.launch_edge_app(edge, profile, url, app_mode=True)
-            state["window"] = proc
-            win_info["cdp_port"] = cdp_port
-            win_info["url"] = url
+        if not state["sync_stop"].is_set() and state["srv"]:
+            window.open(state["srv"].url)
 
     def run_claim(reason: str = "手动触发", human: bool = False):
         runtime.runner.log(f"开始领取：{reason}")
@@ -218,8 +244,8 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
                 runtime.runner.log(f"全部完成，{delay:.1f} 秒后自动退出")
 
                 def _auto_exit():
-                    time.sleep(delay)
-                    quit_all()
+                    if not state["sync_stop"].wait(delay):
+                        request_exit()
 
                 threading.Thread(target=_auto_exit, daemon=True).start()
         except Exception:
@@ -229,15 +255,13 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
     def on_claim():
         threading.Thread(target=lambda: run_claim("托盘/手动触发", human=True), daemon=True).start()
 
-    def quit_all():
-        with lock:
-            if state["exit"]:
-                return
-            state["exit"] = True
-        try:
-            state["sync_stop"].set()
-        except Exception:
-            pass
+    def request_exit():
+        # Tray and HTTP callbacks run on daemon threads. Only the main thread
+        # owns teardown, so it cannot exit while a callback is closing Edge.
+        state["sync_stop"].set()
+
+    def close_desktop():
+        request_exit()
         try:
             if os.path.isfile(_session_path(runtime)):
                 os.remove(_session_path(runtime))
@@ -250,20 +274,13 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
                     obj.stop()
                 except Exception:
                     pass
-        try:
-            edge_win.cleanup_profile_browser(profile, timeout=3.0)
-        except Exception:
-            pass
-        if state["window"] is not None and state["window"].poll() is None:
-            try:
-                state["window"].terminate()
-            except Exception:
-                pass
+        window.close()
 
-    srv = ApiServer(runtime, port=port, on_open_window=open_main_window, on_shutdown=quit_all)
+    from ..infra.client_login import desktop_launcher
+    srv = ApiServer(runtime, port=port, on_open_window=open_main_window, on_shutdown=request_exit,
+                    on_open_client=None if runtime.demo else desktop_launcher())
     srv.start()
     state["srv"] = srv
-    win_info["url"] = app_url()
     try:
         # session.json 只保存端口与 pid，绝不写入令牌
         with open(_session_path(runtime), "w", encoding="utf-8") as fh:
@@ -289,7 +306,7 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
 
     tray = TrayIcon(
         "SignPilot · 积分领航（双击打开 / 右键菜单）",
-        on_claim=on_claim, on_open=open_main_window, on_exit=quit_all,
+        on_claim=on_claim, on_open=open_main_window, on_exit=request_exit,
         icon_path=sys.executable,
     )
     state["tray"] = tray
@@ -320,7 +337,7 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
         on_claim()
 
     try:
-        while not state["exit"]:
+        while not state["sync_stop"].is_set():
             if os.path.isfile(_wake_flag_path(runtime)):
                 try:
                     os.remove(_wake_flag_path(runtime))
@@ -330,10 +347,12 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
                     open_main_window()
                 except Exception:
                     pass
-            time.sleep(0.8)
+            state["sync_stop"].wait(0.25)
     except KeyboardInterrupt:
         pass
     finally:
-        quit_all()
-        _release_lock(runtime, mutex)
+        try:
+            close_desktop()
+        finally:
+            _release_lock(runtime, mutex)
     return 0

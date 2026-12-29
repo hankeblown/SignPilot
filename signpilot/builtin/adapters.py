@@ -7,6 +7,8 @@
 """
 import json
 import os
+import re
+import time
 import urllib.error
 import urllib.request
 from urllib.parse import quote
@@ -14,7 +16,7 @@ from urllib.parse import quote
 from dataclasses import dataclass
 from typing import Optional
 
-from ..core.models import ALREADY, CLAIMED, FAILED, READY, SKIPPED, UNAVAILABLE, Result
+from ..core.models import ALREADY, CLAIMED, FAILED, READY, SKIPPED, UNAVAILABLE, UNVERIFIED, Result
 from .crypto import aes_cbc_decrypt, chromium_v10_decrypt, read_chromium_key
 
 
@@ -31,6 +33,7 @@ class TaskResult:
     verified: bool = False
     detail: str = ""
     extra: Optional[dict] = None
+    error_code: str = ""
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -63,18 +66,18 @@ class LocalAdapterBase:
 
 # ---------------------------------------------------------------- WorkBuddy
 class WorkBuddyAdapter(LocalAdapterBase):
-    unavailable_reason = "内置适配器已禁用，请使用网页配方"
+    unavailable_reason = "旧脚本已禁用。请安装 WorkBuddy 并使用 SignPilot Windows 桌面版"
     recipe_id = "workbuddy"
     name = "WorkBuddy"
     description = unavailable_reason
     icon = "W"
     color = "#4f7cff"
-    doc = "读取本机 WorkBuddy 登录态并调用官方签到接口。"
+    doc = "仅 Windows 桌面版支持通过 Buddy 加油站领取。"
     config_schema = []
 
     _DISABLED_MSG = (
         "出于安全考虑，已禁用 WorkBuddy 适配器：旧版本会动态执行 ~/.workbuddy 下的外部脚本，"
-        "任何可写该路径的进程都能借此在 SignPilot 进程内执行代码。请改用网页版配方或登录小窗口。"
+        "任何可写该路径的进程都能借此在 SignPilot 进程内执行代码。请使用 Windows 桌面版。"
     )
 
     def _auth(self, ctx):
@@ -88,6 +91,76 @@ class WorkBuddyAdapter(LocalAdapterBase):
 
     def verify(self, ctx, result):
         raise RuntimeError(self._DISABLED_MSG)
+
+
+class DesktopWorkBuddyAdapter(LocalAdapterBase):
+    """Only the Windows desktop shell supplies the bundled UI Automation client."""
+    recipe_id = "workbuddy"
+    name = "WorkBuddy"
+    risk = "high"
+    utc_offset = "+08:00"
+    description = "请打开并登录 WorkBuddy，在侧栏的 Buddy 加油站领取每日积分"
+    config_schema = []
+    desktop_only = True
+
+    def __init__(self, client):
+        super().__init__()
+        self.enabled = True
+        self.client = client
+        self.version = "2.0"
+
+    def status(self, ctx):
+        action = "show_status" if getattr(ctx, "show_client", False) else "status"
+        return self._result(self.client(action, getattr(ctx, "status_timeout", 6.0)), False)
+
+    def run(self, ctx):
+        return self._result(self.client("claim", 12.0), True)
+
+    @staticmethod
+    def _result(reply, claim):
+        if reply == "login":
+            raise AdapterAuthError("请在 WorkBuddy 客户端重新登录后查询")
+        if reply == "already":
+            return TaskResult(ALREADY, "Buddy 加油站显示今日已领取", verified=True)
+        match = re.fullmatch(r"(ready|claimed):([1-9][0-9]{0,4})", reply or "")
+        if match:
+            amount = int(match[2])
+            if match[1] == "ready" and not claim:
+                return TaskResult(READY, f"Buddy 加油站今日可领 {amount} 积分")
+            if match[1] == "claimed" and claim:
+                return TaskResult(CLAIMED, f"客户端确认领取成功，活动标注 {amount} 积分",
+                                  verified=True, extra={"advertised_amount": amount})
+        if reply == "no_offer":
+            return TaskResult(UNAVAILABLE, "未找到每日领取卡片，请在加油站查看今日活动",
+                              error_code="WB_NO_OFFER")
+        if reply == "station":
+            return TaskResult(SKIPPED, "每日卡片未显示。需要切换到 WorkBuddy 时，可在详情里点「查看加油站」",
+                              error_code="WB_STATION")
+        if reply == "closed":
+            return TaskResult(UNAVAILABLE, "WorkBuddy 未打开，已跳过，不会自动启动客户端", error_code="WB_CLOSED")
+        if reply == "background":
+            return TaskResult(UNAVAILABLE, "WorkBuddy 窗口已收起，已跳过，未唤醒客户端",
+                              error_code="WB_BACKGROUND")
+        if reply == "unreadable":
+            return TaskResult(UNVERIFIED, "暂时读不到窗口内容，请从系统托盘打开 WorkBuddy 后再查",
+                              error_code="WB_UNREADABLE")
+        if reply == "hidden":
+            return TaskResult(UNVERIFIED, "请展开 WorkBuddy 侧栏，然后点「查看加油站」",
+                              error_code="WB_HIDDEN")
+        if reply == "timeout" and not claim:
+            return TaskResult(UNVERIFIED, "WorkBuddy 暂未响应，请打开客户端并展开侧栏，再点「查看加油站」",
+                              error_code="WB_TIMEOUT")
+        if reply == "busy":
+            return TaskResult(UNVERIFIED, "WorkBuddy 正在领取，请等待客户端完成后查询", error_code="WB_BUSY")
+        if reply == "blocked":
+            return TaskResult(UNAVAILABLE, "无法识别 WorkBuddy 窗口，请只打开一个官方客户端主窗口", error_code="WB_BLOCKED")
+        if reply == "changed":
+            return TaskResult(UNVERIFIED, "未识别到每日奖励，请在加油站查看今日活动", error_code="WB_CHANGED")
+        if claim:
+            return TaskResult(UNVERIFIED, "未收到明确的领取回执，请先在 WorkBuddy 核对，未自动重试",
+                              error_code="WB_UNCERTAIN")
+        return TaskResult(UNVERIFIED, "未能确认今日状态，请展开 WorkBuddy 侧栏并查看 Buddy 加油站",
+                          error_code="WB_CHANGED")
 
 
 # ---------------------------------------------------------------- Trae CN
@@ -104,11 +177,11 @@ _TRA_F = bytes([31, 221, 168, 51, 136, 7, 199, 49, 177, 18, 16, 89, 39, 128, 236
                 23, 43, 4, 126, 186, 119, 214, 38, 225, 105, 20, 99, 85, 33, 12, 125])
 
 
-def _tra_post(path, headers, payload):
+def _tra_post(path, headers, payload, timeout=20):
     req = urllib.request.Request(TRA_ENDPOINT + path, data=json.dumps(payload).encode("utf-8"),
                                  headers=headers, method="POST")
     try:
-        with _open_no_redirect(req, timeout=20) as resp:
+        with _open_no_redirect(req, timeout=timeout) as resp:
             return resp.status, json.loads(resp.read(1 << 20).decode("utf-8", "replace"))
     except urllib.error.HTTPError as exc:
         raw = exc.read(1 << 20)
@@ -175,8 +248,8 @@ class TraeCNAdapter(LocalAdapterBase):
             return headers
         raise AdapterAuthError("未找到 Trae CN 登录态，请先打开 Trae CN 并登录")
 
-    def _status(self, headers):
-        code, body = _tra_post(TRA_STATUS, headers, {"req_source": 1})
+    def _status(self, headers, timeout=20):
+        code, body = _tra_post(TRA_STATUS, headers, {"req_source": 1}, timeout=timeout)
         if code in (401, 402, 403):
             raise AdapterAuthError("Trae CN 登录态已失效，请重新登录客户端")
         if code != 200:
@@ -203,7 +276,7 @@ class TraeCNAdapter(LocalAdapterBase):
         return TaskResult(FAILED, (msg or "HTTP %d" % code)[:160])
 
     def status(self, ctx):
-        st = self._status(self._headers())
+        st = self._status(self._headers(), timeout=getattr(ctx, "status_timeout", 6.0))
         if st.get("enable") is not True:
             return TaskResult(UNAVAILABLE, "签到活动未开启或账号无资格")
         if st.get("checked_in") is True:
@@ -231,7 +304,7 @@ QD_FAILURE = {
 }
 
 
-def _qd_req(base, path, token, method="GET", body=None):
+def _qd_req(base, path, token, method="GET", body=None, timeout=20):
     h = {"Accept": "application/json", "User-Agent": "Qoder",
          "Authorization": "Bearer " + token, "cosy-clienttype": "10",
          "cosy-version": os.environ.get("QD_DESKTOP_VERSION", "0.4.8")}
@@ -240,7 +313,7 @@ def _qd_req(base, path, token, method="GET", body=None):
         h["Content-Type"] = "application/json"
     req = urllib.request.Request(base + path, data=data, headers=h, method=method)
     try:
-        with _open_no_redirect(req, timeout=20) as resp:
+        with _open_no_redirect(req, timeout=timeout) as resp:
             return resp.status, json.loads(resp.read(1 << 20).decode("utf-8", "replace"))
     except urllib.error.HTTPError as exc:
         raw = exc.read(1 << 20)
@@ -275,11 +348,15 @@ class QoderCNAdapter(LocalAdapterBase):
             raise AdapterAuthError("Qoder CN 登录态缺少 token")
         return data["token"]
 
-    def _campaigns(self, token):
+    def _campaigns(self, token, timeout=None):
+        deadline = time.monotonic() + timeout if timeout is not None else None
         last_err = ""
         for base in (QD_OPENAPI, QD_FALLBACK):
             try:
-                code, payload = _qd_req(base, "/sash/api/v1/me/campaigns", token)
+                remaining = 20 if deadline is None else deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                code, payload = _qd_req(base, "/sash/api/v1/me/campaigns", token, timeout=remaining)
             except Exception as exc:
                 last_err = str(exc)[:120]
                 continue
@@ -346,7 +423,7 @@ class QoderCNAdapter(LocalAdapterBase):
         return TaskResult(ALREADY, text, amount=amount, verified=True)
 
     def status(self, ctx):
-        daily = self._daily(self._campaigns(self._token()))
+        daily = self._daily(self._campaigns(self._token(), timeout=getattr(ctx, "status_timeout", 6.0)))
         cl = next((c for c in daily if c["status"] == "CLAIMABLE"), None)
         if cl:
             return TaskResult(READY, "今日可领取 Credits", amount=cl["amount"])
@@ -386,6 +463,9 @@ class BuiltinCapability:
 
     def __init__(self, adapter):
         self.adapter = adapter
+        self.desktop_only = getattr(adapter, "desktop_only", False)
+        if self.desktop_only:
+            self.permissions = {"client": "WorkBuddy", "action": "daily_reward"}
         self.refresh_at = getattr(adapter, "refresh_at", "")
         self.utc_offset = getattr(adapter, "utc_offset", "")
         self.id = str(getattr(adapter, "recipe_id", "") or "")
@@ -416,7 +496,9 @@ class BuiltinCapability:
         real = 0
         est = 0
         if status == CLAIMED:
-            if verified and amt:
+            if self.desktop_only and (res.extra or {}).get("advertised_amount"):
+                est = res.extra["advertised_amount"]
+            elif verified and amt:
                 real = int(amt)
             elif amt:
                 est = int(amt)
@@ -424,6 +506,7 @@ class BuiltinCapability:
             est = int(amt)  # 已领只做展示估算，不计真实收益
         return Result(
             status=status, message=msg, amount_real=real, amount_estimated=est,
+            error_code=res.error_code,
             verified=verified, detail=(res.detail or "")[:300],
             extra={"campaign_id": res.extra["campaign_id"]} if res.extra and "campaign_id" in res.extra else {},
         )
@@ -451,6 +534,7 @@ class BuiltinCapability:
             "category": self.category, "trust": self.trust,
             "version": str(getattr(self.adapter, "version", "1.0")),
             "runtime": "python", "risk": self.risk, "enabled": self.enabled,
+            "desktop_only": self.desktop_only,
             "points_value": self.points_value, "hosts": [], "secrets": [],
             "side_effects": self.side_effects, "source_path": "builtin",
             "disabled_reason": self.disabled_reason,
@@ -462,5 +546,7 @@ def builtin_adapters():
     return [WorkBuddyAdapter(), TraeCNAdapter(), QoderCNAdapter()]
 
 
-def builtin_capabilities():
-    return [BuiltinCapability(a) for a in builtin_adapters()]
+def builtin_capabilities(workbuddy_client=None):
+    return [BuiltinCapability(DesktopWorkBuddyAdapter(workbuddy_client)
+                              if a.recipe_id == "workbuddy" and workbuddy_client else a)
+            for a in builtin_adapters()]

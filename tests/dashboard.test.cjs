@@ -2,6 +2,40 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const dashboard = require('../signpilot/web/dashboard.js');
 
+test('approval controls wait for the native window and disable stale codes', () => {
+  const view = dashboard.approvalView;
+  assert.equal(view(true, false, 30).canSubmit, true);
+  assert.equal(view(false, false, 30).canSubmit, false);
+  assert.equal(view(false, false, 30).canRetry, true);
+  assert.match(view(false, false, 30).hint, /重新获取/);
+  assert.match(view(true, false, 30, true).hint, /已关闭/);
+  assert.equal(view(true, false, 30, true).canSubmit, true);
+  for (const shown of [true, false]) {
+    for (const state of [view(shown, true, 12), view(shown, false, 0), view(shown, false, -1)]) {
+      assert.equal(state.canSubmit, false);
+      assert.equal(state.canRetry, false);
+    }
+  }
+  assert.match(view(true, false, 0).hint, /过期/);
+});
+
+test('progress distinguishes a local prompt from confirmed delivery', () => {
+  const rows = [{id: 'other', risk: 'high'}, {id: 'daily', risk: 'low', consent: true}];
+  assert.equal(dashboard.claimPhase(rows, ['daily'], false), '领取中');
+  assert.equal(dashboard.claimPhase(rows, ['daily', 'other'], false), '请求确认中');
+  assert.equal(dashboard.claimPhase(rows, ['other'], true), '领取中');
+  assert.equal(dashboard.claimPhase([{id: 'daily', risk: 'low'}], ['daily'], false), '请求确认中');
+});
+
+test('desktop card feedback separates a closed client from a missing offer or an unconfirmed claim', () => {
+  assert.match(dashboard.clientHint('WB_CLOSED'), /不会自动打开 WorkBuddy/);
+  assert.match(dashboard.clientHint('WB_BACKGROUND'), /不会自动唤醒/);
+  assert.match(dashboard.clientHint('WB_NO_OFFER'), /未找到/);
+  assert.match(dashboard.clientHint('WB_UNCERTAIN'), /核对/);
+  assert.equal(dashboard.clientHint('user input'), '');
+  assert.equal(dashboard.clientHint('constructor'), '');
+});
+
 function service(stage) {
   return {
     enabled: stage !== 'off',
@@ -14,7 +48,7 @@ test('waiting is neither an actionable todo nor a completion', () => {
   assert.equal(board.groups.todo.length, 0);
   assert.equal(board.groups.held.length, 1);
   assert.equal(board.groups.done.length, 1);
-  assert.equal(board.title, '暂无可领任务');
+  assert.equal(board.title, '暂无可领取的积分');
   assert.match(board.note, /暂不可领/);
 });
 
@@ -47,6 +81,24 @@ test('credited amounts come from the ledger independently of account balances', 
 
 test('all disabled never reports success', () => {
   assert.equal(dashboard([service('off')], 0).title, '暂无启用平台');
+});
+
+test('disabled is separate from signed out and does not obscure a login entry', () => {
+  const off = row('workbuddy', 'off');
+  const login = row('trae_cn', 'login');
+  const groups = dashboard([off,login], 0).groups;
+  assert.deepEqual(groups.all, [login,off]);
+  assert.deepEqual(groups.login, [login]);
+  assert.deepEqual(groups.off, [off]);
+  assert.equal(dashboard.statusLabel(off), '未启用');
+  assert.equal(dashboard.statusLabel({...off,unavailable_reason:'unsupported'}), '暂不支持');
+  assert.deepEqual(dashboard.actions(groups.all).check, ['trae_cn']);
+  assert.deepEqual(dashboard.actions(groups.all).claim, []);
+  const native = {...login, trust:'builtin', runtime:'python'};
+  assert.equal(dashboard.canLogin(native,['trae_cn']),true);
+  assert.equal(dashboard.canLogin(native,[]),false);
+  assert.equal(dashboard.canLogin({...native,trust:'community'},['trae_cn']),false);
+  assert.equal(dashboard.canLogin({...native,runtime:'http'},['trae_cn']),false);
 });
 
 test('batch membership is taken directly from server eligibility', () => {
@@ -87,7 +139,88 @@ test('a retry is a separate action and the current filter bounds both lists', ()
   s.id = 'retry';
   assert.deepEqual(dashboard.actions([s]), { claim: [], retry: ['retry'], check: [], unchecked: [] });
   assert.deepEqual(dashboard.actions([]), { claim: [], retry: [], check: [], unchecked: [] });
-  assert.match(dashboard([s], 0).title, /待重试/);
+  assert.match(dashboard([s], 0).title, /失败/);
+});
+
+function row(id, stage, extra = {}) {
+  const s = service(stage);
+  s.id = id;
+  s.desktop_only = id === 'workbuddy';
+  Object.assign(s.daily, {can_check: true, status: stage.toUpperCase()}, extra);
+  return s;
+}
+
+test('one click checks the unknowns once and only claims fresh matching results', () => {
+  const items = [row('first','ready'), row('new','unchecked'), row('late','unchecked'),
+    row('old','done'), row('fail','retry'), row('login','login'), row('off','off'),
+    row('missing','unchecked'), row('bad','unchecked')];
+  const plan = dashboard.actions(items);
+  assert.deepEqual(plan.claim, ['first']);
+  assert.deepEqual(plan.unchecked, ['new','late','missing','bad']);
+  const results = ['new','late','off','login','injected'].map(service_id => ({service_id, status:'READY'}));
+  results.push({service_id:'bad',status:'FAILED'});
+  const fresh = ['first','new','off','fail','login','injected','missing','bad'].map(id => row(id,'ready'));
+  fresh.push(row('late','done'));
+  assert.deepEqual(dashboard.afterChecks(plan, fresh, results), ['first','new']);
+  assert.deepEqual(dashboard.afterChecks(plan, [row('first','off')], results), []);
+});
+
+test('one click puts WorkBuddy in the ordinary passive scan without opening its window', () => {
+  for (const [stage, error_code] of [['station','WB_STATION'],['unchecked',''],['waiting','WB_CLOSED'],['waiting','WB_BACKGROUND'],
+      ['attention','WB_HIDDEN'],['attention','WB_UNREADABLE'],['attention','WB_TIMEOUT'],['attention','WB_CHANGED'],['waiting','WB_NO_OFFER']]) {
+    const item = row('workbuddy',stage,{error_code});
+    const plan = dashboard.actions([item]);
+    assert.equal(Object.hasOwn(plan, 'station'), false);
+    assert.deepEqual(plan.unchecked, ['workbuddy']);
+    assert.deepEqual(plan.claim, []);
+    assert.deepEqual(dashboard([item], 0).groups.ready, []);
+    const fresh = [row('workbuddy','ready')];
+    for (const status of ['ALREADY','SKIPPED','UNAVAILABLE','UNVERIFIED','FAILED']) {
+      assert.deepEqual(dashboard.afterChecks(plan, fresh, [{service_id:'workbuddy',status}]), []);
+    }
+    assert.deepEqual(dashboard.afterChecks(plan, fresh, [{service_id:'workbuddy',status:'READY'}]), ['workbuddy']);
+  }
+  for (const error_code of ['WB_BUSY','WB_UNCERTAIN','WB_BLOCKED','AUTH_EXPIRED','POLICY_DENIED']) {
+    const plan = dashboard.actions([row('workbuddy','attention',{error_code})]);
+    assert.deepEqual(plan.claim.concat(plan.unchecked), []);
+  }
+});
+
+test('a slow WorkBuddy check only offers a fresh read, never a reward action', () => {
+  const service = row('workbuddy','attention',{error_code:'WB_TIMEOUT',can_batch:false});
+  const plan = dashboard.actions([service]);
+  assert.deepEqual(plan.unchecked, ['workbuddy']);
+  assert.deepEqual(plan.claim, []);
+  assert.match(dashboard.clientHint('WB_TIMEOUT'), /查看加油站/);
+  assert.deepEqual(dashboard.afterChecks(plan, [service],
+    [{service_id:'workbuddy',status:'UNVERIFIED',error_code:'WB_TIMEOUT'}]), []);
+});
+
+test('a skipped refresh distinguishes an earlier confirmation from a new reading', () => {
+  const confirmed = row('workbuddy','done',{completed:true, status:'ALREADY'});
+  const info = {service_id:'workbuddy',status:'SKIPPED',error_code:'WB_STATION',message:'卡片未显示'};
+  assert.match(dashboard.workBuddyFeedback(info, [confirmed]), /此前已确认/);
+  assert.equal(dashboard.workBuddyFeedback(info, [row('workbuddy','station')]), info.message);
+  assert.equal(dashboard.workBuddyFeedback(info, []), info.message);
+  assert.equal(dashboard.workBuddyFeedback({...info,error_code:'AUTH_EXPIRED',message:'请登录'}, [confirmed]), '请登录');
+  assert.equal(dashboard.workBuddyFeedback({...info,error_code:'',status:'READY',message:'可领取'}, [confirmed]), '可领取');
+});
+
+test('specific labels separate an unavailable offer, a login, and an unknown receipt', () => {
+  const labels = {WB_CLOSED:'未打开', WB_BACKGROUND:'后台运行', WB_HIDDEN:'侧栏不可见', WB_STATION:'卡片未显示',
+    WB_NO_OFFER:'未找到活动', WB_BUSY:'领取中', WB_TIMEOUT:'查询超时', WB_UNCERTAIN:'结果未知'};
+  for (const [error_code, label] of Object.entries(labels)) {
+    assert.equal(dashboard.statusLabel(row('workbuddy','attention',{error_code})),label);
+  }
+  assert.equal(dashboard.statusLabel(row('a','waiting')), '暂不可领');
+  assert.equal(dashboard.statusLabel(row('a','login')), '需登录');
+  assert.equal(dashboard.statusLabel(row('a','done',{status:'ALREADY'})), '已领取');
+  assert.equal(dashboard.statusLabel(row('a','done')), '已完成');
+  const items = [row('a','ready'),row('b','ready',{status:'UNKNOWN'}),row('c','login'),row('d','login',{status:'MISSING'})];
+  const {groups,title} = dashboard(items, 0);
+  assert.deepEqual(groups.ready.map(s=>s.id), ['a']);
+  assert.deepEqual(groups.login.map(s=>s.id), ['c']);
+  assert.equal(title,'1 个平台可领取');
 });
 
 test('an unverified receipt cannot be displayed as confirmed', () => {
@@ -96,6 +229,16 @@ test('an unverified receipt cannot be displayed as confirmed', () => {
     assert.equal(dashboard.recordStatus({ status, verified: 1 }), status);
   }
   assert.equal(dashboard.recordStatus({ status: 'FAILED' }), 'FAILED');
+});
+
+test('the result message separates new claims, previous claims and unknown amounts', () => {
+  assert.deepEqual(dashboard.claimSummary([
+    {status:'CLAIMED',verified:true}, {status:'ALREADY',verified:true},
+    {status:'UNAVAILABLE'}, {status:'UNVERIFIED'}, {status:'FAILED'}
+  ]), {ok:false, text:'领取成功 1 个，今天已领 1 个，暂不可领 1 个，结果未知 1 个，失败 1 个'});
+  assert.equal(dashboard.claimSummary([{status:'CLAIMED',verified:false}]).text, '结果未知 1 个');
+  assert.equal(dashboard.claimSummary([{status:'ALREADY',verified:true}]).text, '今天已领 1 个');
+  assert.equal(dashboard.claimSummary([]).text, '当前没有可领取的积分');
 });
 
 test('record navigation stays within the available pages', () => {
