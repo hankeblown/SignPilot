@@ -16,9 +16,9 @@
   <a href="README.md">简体中文</a>
 </p>
 
-> **SignPilot v2.6.6** separates daily tasks, reward history and developer tools. Start with the isolated demo. Review each permission before claiming from a live account.
+> **SignPilot v2.7.0** tracks checks and claims separately over seven or fourteen days. Start with the isolated demo. Review each permission before claiming from a live account.
 >
-> **Windows v2.6.6** adds client sign-in, one-click claims and silent WorkBuddy checks. SignPilot remains an experimental tool for developers. It is not intended for general use. [Windows download and checksums](https://github.com/hankeblown/SignPilot/releases/tag/v2.6.6) · [Changelog](CHANGELOG.md)
+> **Windows v2.7.0** keeps one-click claims and silent WorkBuddy checks. It adds opt-in signed updates. SignPilot remains an experimental tool for developers. [Windows download and checksums](https://github.com/hankeblown/SignPilot/releases/tag/v2.7.0) · [Changelog](CHANGELOG.md)
 
 ---
 
@@ -54,7 +54,7 @@ The dashboard answers three questions.
 | **Any HTTP platform** | cURL import, URL auto-detection, login capture window; cloud hosting supported | Runs under permissions you declare | User-added; depends on the target site's current API |
 | **Demo platforms** | Simulated rewards and balances, API changes and retries | Local simulation in a separate directory | Covered by offline tests |
 
-> The built-in adapters depend on local client sessions and may break when a platform changes its API. **As of 2026-12-28, Live claims on Trae CN and Qoder CN still need verification.** These adapters report activity status. Their account balances are unavailable. The source includes offline Python and JavaScript tests.
+> Live status checks were observed for Trae CN and Qoder CN. These adapters report campaign status. They cannot independently confirm changes in the account balance. A confirmed claim with no reliable amount is marked pending and excluded from the points total. WorkBuddy reuses a confirmed reward for the day without contacting the client.
 
 ---
 
@@ -67,7 +67,8 @@ The dashboard answers three questions.
 Runs as a single file on Windows 10/11 x64. No Python installation is required.
 
 - Verify the download with `Get-FileHash .\SignPilot.exe -Algorithm SHA256` or `certutil -hashfile .\SignPilot.exe SHA256` against `SHA256SUMS.txt` in the Release assets.
-- The exe is currently **unsigned** unless Azure Trusted Signing is configured; SmartScreen/Defender may warn. There is **no auto-update**; download new versions manually from Releases.
+- This release uses a dedicated self-signed Windows code signing certificate. Windows may warn about an unknown publisher. The [verification guide](docs/WINDOWS_UPDATE.md) includes the certificate fingerprint and an offline verification script. The script checks the checksum, the certificate and the separate signature in `SignPilot.exe.p7s`. No changes to system trust are needed.
+- Automatic updates are off by default. To enable them, select **退出时自动更新** in Settings. The app checks at most once every 24 hours and installs verified packages on idle exit. Manual checks, downloads and restarts are also available.
 
 ### Three steps
 
@@ -135,7 +136,7 @@ The UI focuses on daily AI tool rewards, but underneath is a reusable trusted ex
 - **Policy-level capability sandbox (not OS-level isolation)**: host/method allowlists, secret ACL, assertions, and audit only; enabling `command`/`python` local capabilities means trusting local code.
 - **Approval boundary**: the 6-digit code is stored only as SHA-256 in memory and shown only through a native desktop dialog; it is never written to HTML, logs, audit, URLs, notifications, SQLite, or `session.json`. A malicious process running as the same user can still screenshot/OCR the dialog or tamper with local files; the code protects against remote/headless AI and programmatic token issuance, not same-user isolation.
 - **Cloud ledger**: unsigned cloud ledger rows are downgraded by default (`verified=False`, `amount_real=0`); only HMAC-verified rows count as real.
-- **Windows exe**: unsigned by default (optional Azure Trusted Signing in the Release workflow), no auto-update; verify `SHA256SUMS.txt`.
+- **Windows updates** require a higher version, a matching SHA-256 checksum and publisher verification. Personal builds require a detached signature from the exact installed certificate. A certificate change requires a manual upgrade.
 - Full threat model and all known limitations: [README.md](README.md) and [SECURITY.md](SECURITY.md).
 
 ## License

@@ -7,7 +7,7 @@
   <a href="#"><img alt="Zero runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-10b981"></a>
   <a href="#mcp-server"><img alt="MCP Native" src="https://img.shields.io/badge/MCP-native-0f172a"></a>
   <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/License-MIT-yellow"></a>
-  <a href="#测试与质量"><img alt="Tests" src="https://img.shields.io/badge/offline%20tests-318-10b981"></a>
+  <a href="#测试与质量"><img alt="Offline tests" src="https://img.shields.io/badge/offline%20tests-Python%20%2B%20Node-10b981"></a>
   <a href="https://github.com/hankeblown/SignPilot/releases/latest"><img alt="Latest Release" src="https://img.shields.io/github/v/release/hankeblown/SignPilot"></a>
 </p>
 
@@ -25,9 +25,9 @@
   <a href="README.en.md">English</a>
 </p>
 
-> **SignPilot v2.6.6**提供「今日概览」「领取记录」「开发工具」三个页面。日常操作可以在界面完成，新用户可先试用隔离演示。真实领取前请核对平台和权限。添加自定义配方需要理解它会访问哪些网站、使用哪些密钥。
+> **SignPilot v2.7.0** 保留「平台登录」「一键领取」「刷新状态」三个常用入口。在「领取记录 → 运行统计」中可以查看最近 7 天或 14 天的查询、领取和耗时。已确认领取但平台没有返回积分数时，显示「数量待核对」。
 >
-> **Windows v2.6.6** 支持平台登录、一键领取和 WorkBuddy 静默查询。SignPilot 仍是**面向开发者的实验性工具，不面向普通用户**。[下载与校验值](https://github.com/hankeblown/SignPilot/releases/tag/v2.6.6) · [更新记录](CHANGELOG.md)
+> **Windows v2.7.0** 提供可选的签名更新。SignPilot 仍是**面向开发者的实验性工具，不面向普通用户**。建议先试用隔离演示，确认每个平台的权限后再领取。[下载与校验值](https://github.com/hankeblown/SignPilot/releases/tag/v2.7.0) · [更新记录](CHANGELOG.md)
 
 ---
 
@@ -50,7 +50,7 @@ SignPilot 在你的电脑上做三件事：
 <p align="center"><img src="docs/assets/dashboard.png" alt="SignPilot 今日概览，一键领取、刷新状态和三个模拟平台" width="96%" /></p>
 <p align="center"><sub><a href="docs/assets/dashboard-dark.png">深色主题</a> · <a href="docs/assets/dashboard-mobile.png">窄屏界面</a> · <a href="docs/assets/dashboard-advanced.png">领取记录</a> · <a href="docs/assets/daily-board.png">模拟到账</a></sub></p>
 
-> [新版界面说明](docs/UI_DESIGN.md)和截图对应Windows v2.6.6。示例使用独立测试目录，未连接真实账户。运行 `SignPilot.exe demo --open` 可查看两笔模拟奖励，合计 25 分。只有积分站提供余额。模拟数据**不计入真实账本**。
+> [新版界面说明](docs/UI_DESIGN.md)介绍 v2.7.0 的操作流程。示例使用独立测试目录，未连接真实账户。运行 `SignPilot.exe demo --open` 可查看两笔模拟奖励，合计 25 分。只有积分站提供余额。模拟数据**不计入真实账本**。
 
 ---
 
@@ -58,13 +58,13 @@ SignPilot 在你的电脑上做三件事：
 
 | 平台 | 能做什么 | 授权与风险 | 验证状态（截至 2026-12-29） |
 |---|---|---|---|
-| **Trae CN** | 读取本机登录态，每日签到积分，支持状态查询与二次核验 | 中风险：每次领取都需桌面弹窗 6 位确认码 | 支持活动状态查询，线上领取仍需验证 |
-| **Qoder CN** | 本机活动状态和领取。适配器参考每天 10:00（UTC+8），以平台实际活动为准 | 中风险，每次确认 | 模拟响应覆盖活动匹配和金额核验，线上领取仍需验证 |
-| **WorkBuddy** | 新构建的 Windows 桌面 EXE 可识别已打开的「Buddy 加油站」每日卡片 | 高风险，每次领取都要人工确认 | 客户端 5.13.2 已实测查询。领取流程通过模拟窗口测试，尚未用新版 EXE 验证真实领取 |
+| **Trae CN** | 查询活动，签到后用同一登录会话核对领取状态和积分数 | 中风险，每次需桌面确认码 | 已实测线上状态查询。缺失或冲突的积分数不计入合计 |
+| **Qoder CN** | 查询活动，只提交唯一匹配的积分活动，按原活动核对 | 中风险，每次需桌面确认码 | 已实测线上状态查询。无可领活动时跳过，真实领取仍待验收 |
+| **WorkBuddy** | Windows 桌面版静默读取每日奖励卡片，当天已确认领取后复用本机记录 | 高风险，每次需桌面确认码 | 客户端 5.13.2 已实测查询。新版领取流程已通过模拟窗口测试，真实领取和余额变化仍待复核 |
 | **任意 HTTP 平台** | cURL 导入、网址自动检测、登录小窗口；可接入云端托管 | 按你声明的权限与风险执行 | 自行添加，取决于目标站点当前接口 |
 | **Demo 积分站 / 阅读站** | 模拟余额、缺失余额、接口变更和重复领取 | 仅在本机模拟，独立数据目录 | 离线测试覆盖 |
 
-> 内置适配器依赖本机客户端与其接口，平台改版可能使适配失效。**截至 2026-12-28，Trae CN / Qoder CN 尚未使用真实账户复测线上领取**。这两个适配器查询活动状态，不提供账户总余额。
+> 平台接口或客户端更新可能导致适配失效。Trae CN 和 Qoder CN 的内置查询返回活动状态，无法独立核对账户总余额的变动。活动标注、平台确认领取和实际积分数分开显示。7 天和 14 天的统计只展示本机已有的记录。
 
 ---
 
@@ -77,11 +77,11 @@ SignPilot 在你的电脑上做三件事：
 适用于 Windows 10/11 x64。单文件运行，无需安装 Python。
 
 - 下载后建议用 `Get-FileHash .\SignPilot.exe -Algorithm SHA256` 或 `certutil -hashfile .\SignPilot.exe SHA256`，与 Release 附件 `SHA256SUMS.txt` 比对。
-- exe 当前**未做代码签名**（配置 Azure Trusted Signing 后 Release 会自动签名），SmartScreen/Defender 可能提示风险；**无自动更新机制**，请手动从 Releases 下载新版本并重新校验。
+- 本版使用**本机自签**证书，Windows 可能提示发布者未知。可下载同版 [SignPilot.exe.p7s](https://github.com/hankeblown/SignPilot/releases/download/v2.7.0/SignPilot.exe.p7s) 并按[签名与更新说明](docs/WINDOWS_UPDATE.md)核对完整文件。**自动更新默认关闭**，可在「设置 → 通用」中开启。
 
 ### 三步跑通
 
-**方式 A · Windows v2.6.6**
+**方式 A · Windows v2.7.0**
 
 1. 双击 `SignPilot.exe`：打开本地控制台（独立 Edge 窗口，托盘常驻；关窗不退出）。
 2. 点击页脚的「试用演示」，体验旧接口失败、有限自愈、领取、二次核验、去重和账本校验。演示使用独立目录。
@@ -111,7 +111,8 @@ python -m signpilot demo --open
 - **「领取记录」**按回执时间排序。点击图表可按日期查找。平台、结果和日期筛选可以一起用。授权、审计、运行日志和 MCP 配置在「开发工具」中。
 - **「定时领取」**按电脑本地时间运行。托盘和定时任务使用原有的待办规则，只有已经授权的低风险任务可以无人确认执行。
 - **「刷新提醒」**按平台声明的刷新时间通知，默认关闭，不触发自动查询或领取。可在通知设置中[设置免打扰时段](docs/QUICKSTART.md#刷新提醒与免打扰)。
-- **「检查更新」**点击后才查询 GitHub。发现新版本时，可从发布页手动下载，升级前先退出托盘中的旧版。
+- **「运行统计」** 在「领取记录」中展开。按北京时间计日，分开显示查询与领取的有效尝试、成功率、失败率、未确认结果和耗时。没有样本时不计算成功率。缓存命中及演示不计入统计。命令行可用 `SignPilot.exe stability --days 14 --json`。
+- **「检查更新」** 只访问 GitHub 正式发布页。签名版可在程序内下载、核验并重启安装。可选「退出时自动更新」，开启后每天最多自动检查一次。
 
 ---
 
@@ -254,7 +255,7 @@ signpilot demo --open
 
 #### 桌面应用（开发者桌面壳）
 
-> 提示：本工具面向开发者，以下桌面壳便于本机使用，但 exe 未签名、无自动更新，请从 Releases 下载并校验哈希。
+> 首次安装或从 v2.6.x 升级时，请从 Releases 下载文件并[核对校验和及签名](docs/WINDOWS_UPDATE.md)。
 
 双击 `SignPilot.exe` 即进入桌面模式：
 
@@ -282,16 +283,16 @@ SignPilot.exe desktop --no-window --autorun
 
 #### 发布与部署
 
-- **GitHub Releases**：推送 `v*` 标签（或手动触发 `Release` 工作流）会自动在 Windows 上跑测试、构建 `SignPilot.exe`、生成 `SHA256SUMS.txt` 并发布 Release；若配置了 `AZURE_TENANT_ID` / `AZURE_CLIENT_ID` / `AZURE_CLIENT_SECRET` / `AZURE_SIGNING_ENDPOINT` / `AZURE_SIGNING_ACCOUNT` / `AZURE_SIGNING_PROFILE` 则使用 Azure Trusted Signing 对 exe 签名，未配置时自动跳过并打印提示（产物保持未签名）；若仓库配置了 `PYPI_API_TOKEN`，还会自动发布 PyPI。本地可执行 `python scripts/build_exe.py` 构建。
+- **GitHub Releases** 的标签工作流先运行测试和打包验收。配置 Azure Trusted Signing 后才自动发布通过 Windows 信任检查的签名包。使用本机自签证书的版本由维护者在签名电脑上复核后发布。参见[维护者构建说明](docs/WINDOWS_UPDATE.md#维护者构建)。
 
-  **下载后校验（未签名时务必核对哈希）**：
+  **下载后校验**
   ```powershell
   # Windows PowerShell
   Get-FileHash .\SignPilot.exe -Algorithm SHA256
   # 或 Windows CMD
   certutil -hashfile .\SignPilot.exe SHA256
   ```
-  将输出与 Releases 附件 `SHA256SUMS.txt` 中的值逐字比对。本版本**不包含自动更新机制**，请手动从 Releases 下载新版本并重新校验。
+  将输出与 Releases 附件 `SHA256SUMS.txt` 逐字比对。本机自签版还应核对证书指纹和独立签名。
 - **Docker（自托管 / 定时 / 云端替代）**：
   ```bash
   docker build -t signpilot .
@@ -484,14 +485,14 @@ signpilot heal demo_station --apply    # 人工确认后应用
 - **同用户权限的恶意进程**仍可通过截屏 / OCR 读取桌面弹窗中的 6 位确认码，或直接篡改同用户下的本地文件；确认码机制防的是远程/无 GUI 的 AI 与程序化签发，不是同用户本机进程隔离。
 - 独立 MCP / CLI 的确认码弹窗依赖本机图形环境（Windows `MessageBoxW`）；无 GUI 时 `prompt_shown=false`，需改在本机交互终端运行 `signpilot run` 或桌面应用完成确认。待确认请求只保存在进程内存（TTL 60 秒），重启 MCP 服务进程或超时后需重新发起；同一长驻 MCP 进程内带 `approval_code` 重试可完成授权。
 - 每次演示单独保存，在目标目录已存在时另建带后缀的目录。正式账本、平台列表和自愈统计均不参与演示。
-- Windows 可执行文件**未签名**（Release 工作流支持可选的 Azure Trusted Signing，未配置时自动跳过）；**无自动更新机制**，请手动从 Releases 下载并核对 `SHA256SUMS.txt`。
+- 本机自签证书不提供公共信任。首次下载请先[核实来源和证书](docs/WINDOWS_UPDATE.md)。更新时证书过期、变更或验证失败均保留当前版本。
 - 云端账本默认未验签降级（`verified=False`、`amount_real=0`），只有配置 `cloud.ledger_key` 且 HMAC 验签通过才计入真实到账。
 - WorkBuddy 为 `high`，Trae CN 和 Qoder CN 为 `medium`。即使已有 consent，每次领取也必须输入本次确认码。
 - WorkBuddy 旧脚本入口保持禁用。新版通过 Windows UI Automation 操作经过安装路径及签名校验的客户端，不读取账号文件、不运行外部脚本。Trae CN 和 Qoder CN 会读取本机登录态，禁止跟随重定向并对错误信息脱敏。客户端或平台改版可能影响识别。
 - 网址自动检测最多保留 10 个候选，其中写操作路径只作为 POST 候选、不发送 GET 探测；写操作路径的默认成功断言仅按 HTTP 200，请在保存后补充业务码断言与二次核验。Chrome/Edge v20 加密 Cookie 无法从浏览器数据库读取，请使用「登录小窗口」。
 - SSRF 防护覆盖 IP 字面量与常见混淆写法（十进制/十六进制/八进制/简写 IPv4、IPv6、localhost 后缀）；HTTP 客户端默认 `allow_local=False`，在 `urlopen` 前解析 DNS 并校验全部 IP（解析失败 fail-closed），连接后用 `getpeername()` 复核对端 IP 防 DNS rebinding。
 - 账本 HMAC 密钥存于同一用户的 Vault：它能检测数据库行被静默篡改，但无法防御已经能以该用户身份解密 Vault 的攻击者。
-- Windows 可执行文件默认**未做代码签名**（配置 Azure Trusted Signing Secrets 后 Release 会自动签名），SmartScreen/Defender 可能提示风险；请从 GitHub Releases 下载并用 `Get-FileHash` / `certutil` 核对 `SHA256SUMS.txt`。
+- 退出时自动更新需要用户主动开启，仅在签名版 Windows 桌面应用内提供。旧版、未签名版和更换证书时需要手动更新。
 
 漏洞报告方式见 [SECURITY.md](SECURITY.md)。
 
@@ -587,14 +588,16 @@ python scripts/check_examples.py            # 校验示例能力与安全 lint
 - [x] 可信执行引擎（Manifest 权限、Vault、6 位确认码、严格断言、二次核验、哈希链账本）
 - [x] 内置每日奖励支持 Trae CN、Qoder CN 和 Windows 桌面 EXE 的 WorkBuddy 加油站
 - [x] 桌面壳、定时、开机自启、通知、云端托管、MCP Server
-- [x] 演示数据隔离、脱敏诊断包、293 项 Python 测试和 25 项页面逻辑测试
+- [x] 演示数据隔离、脱敏诊断包和跨平台离线回归测试
 - [x] **统一额度看板**支持今日进度、状态筛选、回执、刷新时间和 HTTP 配方明确映射的余额。
 - [ ] 用真实账户持续验证线上领取，在平台提供可靠余额接口后接入。
 - [x] 按刷新周期保留已领状态，提供本地刷新提醒、分类处理建议与手动版本检查。
 - [ ] **订阅与成本**：订阅到期提醒、月度成本统计、额度消耗趋势与性价比分析
 - [ ] **工具推荐**：根据剩余额度/可用性推荐可用工具（本地规则优先）
 - [ ] 扩展更多 AI 工具适配器（需真实账号调研 + 回放契约测试）
-- [ ] exe 代码签名（Release 已预留 Azure Trusted Signing 条件步骤）与自动更新
+- [x] Windows 本机自签、可选自动更新和失败回退
+- [ ] 三个平台完成真实领取及积分数核对，积累连续 7～14 天使用记录
+- [ ] 接入公开受信任的 Windows 签名服务
 - [ ] 云端账本自动同步增强（端到端加密、冲突合并）
 - [ ] 通用 Agent 执行框架 / 能力市场：等出现第二、第三个真实业务场景后再评估独立拆分
 

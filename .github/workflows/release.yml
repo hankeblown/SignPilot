@@ -1,6 +1,6 @@
 name: Release
 
-# 推送 v* 标签（或手动触发）时自动构建 Windows exe、生成校验和并发布 GitHub Release。
+# 标签构建与验收。只有通过 Azure 签名检查的标签才自动发布，个人签名版从签名电脑发布。
 # 可选：在仓库 Secrets 配置 PYPI_API_TOKEN 后会同时发布到 PyPI。
 on:
   push:
@@ -37,6 +37,11 @@ jobs:
           PYTHONIOENCODING: utf-8
         run: python -m unittest discover -s tests
 
+      - name: Validate the dashboard
+        run: |
+          node --check signpilot/web/app.js
+          node --test tests/dashboard.test.cjs
+
       - name: Build SignPilot.exe
         env:
           PYTHONUTF8: "1"
@@ -60,8 +65,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Packaged demo failed." }
           $report = & $exe.FullName --home (Join-Path $homeDir 'demo') report --json | ConvertFrom-Json
           if (-not $report.chain.ok -or $report.total_real -ne 25) { throw "Unexpected demo receipts." }
+          $samples = & $exe.FullName --home (Join-Path $homeDir 'demo') stability --days 14 --json | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $samples.covered_days -ne 0) { throw "Unexpected demo samples." }
 
       - name: Sign SignPilot.exe (Azure Trusted Signing, optional)
+        id: trusted
         if: ${{ env.AZURE_TENANT_ID != '' && env.AZURE_CLIENT_ID != '' && env.AZURE_CLIENT_SECRET != '' && env.AZURE_SIGNING_ENDPOINT != '' && env.AZURE_SIGNING_ACCOUNT != '' && env.AZURE_SIGNING_PROFILE != '' }}
         uses: azure/trusted-signing-action@v0.5.0
         with:
@@ -80,7 +88,14 @@ jobs:
       - name: Signing skipped notice
         if: ${{ env.AZURE_TENANT_ID == '' || env.AZURE_CLIENT_ID == '' || env.AZURE_CLIENT_SECRET == '' || env.AZURE_SIGNING_ENDPOINT == '' || env.AZURE_SIGNING_ACCOUNT == '' || env.AZURE_SIGNING_PROFILE == '' }}
         shell: pwsh
-        run: Write-Host "Azure Trusted Signing 未配置（缺少 AZURE_* Secrets），跳过代码签名；产物保持未签名，请用 Get-FileHash 校验 SHA256。"
+        run: Write-Host "Azure Trusted Signing 未配置，跳过代码签名和自动发布。请按 docs/WINDOWS_UPDATE.md 验证并发布本机签名包。可用 Get-FileHash 核对 SHA256。"
+
+      - name: Require a trusted signature before automatic publication
+        if: steps.trusted.outcome == 'success'
+        shell: pwsh
+        run: |
+          $signature = Get-AuthenticodeSignature -LiteralPath 'dist/SignPilot.exe'
+          if ($signature.Status -ne 'Valid' -or !$signature.SignerCertificate) { throw 'Invalid Authenticode signature.' }
 
       - name: Generate SHA256SUMS
         shell: bash
@@ -90,6 +105,7 @@ jobs:
           cat SHA256SUMS.txt
 
       - name: Publish GitHub Release
+        if: github.ref_type == 'tag' && steps.trusted.outcome == 'success'
         uses: softprops/action-gh-release@v2
         with:
           files: |
@@ -99,11 +115,12 @@ jobs:
           body: |
             ## SignPilot ${{ github.ref_name }}
 
-            下载 `SignPilot.exe`，双击打开本地控制台。升级前请先从系统托盘退出旧版本。用 `Get-FileHash .\SignPilot.exe -Algorithm SHA256` 对照附件 `SHA256SUMS.txt`。未配置 Azure Trusted Signing 时文件未签名。
+            下载 `SignPilot.exe`，用 `Get-FileHash .\SignPilot.exe -Algorithm SHA256` 对照附件 `SHA256SUMS.txt`。升级前从系统托盘退出旧版本。[签名和更新说明](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/WINDOWS_UPDATE.md)
 
             - 首页提供「平台登录」「刷新状态」和「一键领取」。可在「领取记录」按日期、平台和结果查找明细。
             - WorkBuddy 默认静默查询，不启动客户端、不切换窗口。每日奖励卡片不可见时跳过。要主动切换到卡片，请展开平台详情并点击「查看加油站」。
-            - 修复重复打开网页、WorkBuddy 查询误报超时和验证码窗口被遮挡的问题。未收到回执时不会自动重发领取请求。
+            - 「领取记录 → 运行统计」提供 7 天和 14 天的实际记录、成功率、失败率和耗时。
+            - 自动更新默认关闭。开启后，程序校验发布者、版本和文件，再在空闲退出时安装。
             - 刷新提醒默认关闭，可在「设置 → 通知」中开启并设置免打扰时段。
             - [快速开始](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/QUICKSTART.md) · [配方说明](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/CAPABILITY_SPEC.md)
 
