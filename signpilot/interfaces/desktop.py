@@ -277,8 +277,10 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
         window.close()
 
     from ..infra.client_login import desktop_launcher
+    from ..infra.update_win import desktop_updater
+    updater = None if runtime.demo else desktop_updater(runtime, request_exit)
     srv = ApiServer(runtime, port=port, on_open_window=open_main_window, on_shutdown=request_exit,
-                    on_open_client=None if runtime.demo else desktop_launcher())
+                    on_open_client=None if runtime.demo else desktop_launcher(), updater=updater)
     srv.start()
     state["srv"] = srv
     try:
@@ -336,8 +338,15 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
         time.sleep(1.0)
         on_claim()
 
+    update_tick = 0
     try:
         while not state["sync_stop"].is_set():
+            if updater and time.monotonic() >= update_tick:
+                update_tick = time.monotonic() + 5
+                try:
+                    updater.tick()
+                except Exception:
+                    runtime.runner.log("暂时无法检查更新，请稍后重试", "warn")
             if os.path.isfile(_wake_flag_path(runtime)):
                 try:
                     os.remove(_wake_flag_path(runtime))
@@ -352,6 +361,11 @@ def run_desktop(runtime, background: bool = False, open_window: bool = True,
         pass
     finally:
         try:
+            if updater:
+                try:
+                    updater.close()
+                except Exception:
+                    runtime.runner.log("更新未完成，已保留旧版本", "warn")
             close_desktop()
         finally:
             _release_lock(runtime, mutex)

@@ -20,8 +20,10 @@ _AI_LOCK = threading.Lock()
 
 
 class ApiServer:
-    def __init__(self, runtime, port: int = 0, on_open_window=None, on_shutdown=None, on_open_client=None):
+    def __init__(self, runtime, port: int = 0, on_open_window=None, on_shutdown=None, on_open_client=None,
+                 updater=None):
         self.runtime = runtime
+        self.updater = None if runtime.demo else updater
         self.on_open_window = on_open_window
         self.on_shutdown = on_shutdown
         self.on_open_client = on_open_client
@@ -72,6 +74,7 @@ class ApiServer:
             "active": rt.runner.active,
             "demo": rt.demo,
             "desktop": desktop,
+            "updater": self.updater.state() if self.updater else None,
             "login_clients": list(CLIENTS) if self.on_open_client and not rt.demo else [],
             "windows_toasts_disabled": desktop and windows_toasts_disabled(),
             "pending_approval": rt.approvals.pending_summary(),
@@ -141,6 +144,8 @@ class ApiServer:
                     self.send_header("Cache-Control", "no-store")
                     self.send_header("X-Content-Type-Options", "nosniff")
                     self.send_header("X-Frame-Options", "DENY")
+                    if code == 403:
+                        self.send_header("Connection", "close")
                     self.end_headers()
                     self.wfile.write(body)
                 except Exception:
@@ -148,11 +153,13 @@ class ApiServer:
 
             def _body(self) -> dict:
                 n = int(self.headers.get("Content-Length") or 0)
-                if n > 1_000_000:
-                    raise ValueError("请求体过大")
+                if not 0 <= n <= 1_000_000:
+                    raise ValueError("请求体长度无效")
                 raw = self.rfile.read(n) if n else b"{}"
                 data = json.loads(raw.decode("utf-8") or "{}")
-                return data if isinstance(data, dict) else {}
+                if not isinstance(data, dict):
+                    raise ValueError("请求体必须是 JSON 对象")
+                return data
 
             def do_OPTIONS(self):
                 self.send_response(405)
@@ -222,6 +229,18 @@ class ApiServer:
 
             def do_POST(self):
                 if not self._sec_ok():
+                    # Do not leave an expired console request's body on an
+                    # HTTP/1.1 connection. On Windows closing a socket with
+                    # unread input can also discard the response. Never parse
+                    # rejected data or wait indefinitely for a missing body.
+                    self.close_connection = True
+                    try:
+                        length = int(self.headers.get("Content-Length") or 0)
+                        if 0 < length <= 16384:
+                            self.connection.settimeout(0.5)
+                            self.rfile.read(length)
+                    except (ValueError, OSError):
+                        pass
                     return self._json(403, {"ok": False, "message": "拒绝访问：令牌或来源校验失败"})
                 path = urllib.parse.urlparse(self.path).path
                 try:
@@ -247,9 +266,24 @@ class ApiServer:
                     except ValueError:
                         return self._json(400, {"ok": False, "message": "请检查搜索内容、日期和页码"})
                     return self._json(200, {"ok": True, **history})
+                if path == "/api/stability":
+                    if not isinstance(body, dict) or set(body) - {"days"}:
+                        return self._json(400, {"ok": False, "message": "只接受统计天数"})
+                    try:
+                        report = rt.runner.stability.report(body.get("days", 7))
+                    except ValueError as exc:
+                        return self._json(400, {"ok": False, "message": str(exc)})
+                    return self._json(200, {"ok": True, **report})
                 if path == "/api/updates/check":
                     from ..app.updates import check_for_updates
                     return self._json(200, check_for_updates(__version__))
+                if path in ("/api/updates/prepare", "/api/updates/restart"):
+                    if not isinstance(body, dict) or body:
+                        return self._json(400, {"ok": False, "message": "更新操作不接受外部参数"})
+                    if srv.updater is None or rt.demo:
+                        return self._json(409, {"ok": False, "message": "请从已签名的 Windows 桌面程序更新"})
+                    answer = srv.updater.prepare() if path.endswith("/prepare") else srv.updater.restart()
+                    return self._json(200 if answer["ok"] else 409, answer)
                 if path == "/api/client/open":
                     from ..infra.client_login import CLIENTS
                     if (not srv.on_open_client or rt.demo or not isinstance(body, dict)
@@ -366,6 +400,11 @@ class ApiServer:
                     return self._json(200, {"ok": True, "revoked": removed})
                 if path == "/api/config":
                     patch = dict(body or {})
+                    if "auto_update" in patch and type(patch["auto_update"]) is not bool:
+                        return self._json(400, {"ok": False, "message": "自动更新必须是开关值"})
+                    if patch.get("auto_update") and (not srv.updater or
+                            srv.updater.state().get("signature") in ("checking", "invalid")):
+                        return self._json(409, {"ok": False, "message": "只能在 Windows 桌面程序中开启自动更新"})
                     if "refresh_reminders" in patch and type(patch["refresh_reminders"]) is not bool:
                         return self._json(400, {"ok": False, "message": "刷新提醒必须是开关值"})
                     if "refresh_quiet_hours" in patch and not valid_refresh_quiet_hours(patch["refresh_quiet_hours"]):

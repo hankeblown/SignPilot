@@ -21,6 +21,7 @@ DEFAULTS = {
     "schedule_times": "",           # 多个时间点，如 "08:30, 10:05, 20:00"
     "schedule_catchup": True,       # 错过时间后补跑最近一次
     "auto_exit": False,
+    "auto_update": False,
     "exit_delay_ms": 3000,
     "ai_base_url": "https://api.openai.com/v1",
     "ai_model": "",

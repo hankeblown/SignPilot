@@ -52,6 +52,17 @@ def build_workbuddy(folder, test_source=None):
     return output
 
 
+def build_update_host(folder):
+    """Standalone verifier/installer runs after the PyInstaller child has exited."""
+    os.makedirs(folder, exist_ok=True)
+    compiler = os.path.join(os.environ["SystemRoot"], "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe")
+    path = os.path.join(folder, "UpdateHost.exe")
+    subprocess.run([compiler, "/nologo", "/codepage:65001", "/optimize+", "/target:exe",
+                    "/reference:System.Security.dll", "/out:" + path,
+                    os.path.join(ROOT, "signpilot", "infra", "UpdateHost.cs")], check=True)
+    return path
+
+
 def windows_version_file() -> str:
     """Use the same version in Windows Explorer, the CLI and the dashboard."""
     sys.path.insert(0, ROOT)
@@ -90,6 +101,7 @@ def main() -> int:
     sep = ";" if os.name == "nt" else ":"
     web_dir = os.path.join(ROOT, "signpilot", "web")
     bridge = build_workbuddy(os.path.join(ROOT, "build", "native")) if os.name == "nt" else None
+    updater = build_update_host(os.path.join(ROOT, "build", "native")) if os.name == "nt" else None
     cmd = [
         sys.executable, "-m", "PyInstaller",
         "--noconfirm", "--clean", "--onefile", "--console",
@@ -99,6 +111,7 @@ def main() -> int:
         "--paths", ROOT,
         "--add-data", f"{web_dir}{sep}signpilot/web",
         *(["--add-binary", f"{bridge}{sep}signpilot/infra"] if bridge else []),
+        *(["--add-binary", f"{updater}{sep}signpilot/infra"] if updater else []),
         "--hidden-import", "signpilot.interfaces.http_api",
         "--hidden-import", "signpilot.interfaces.demo",
         "--hidden-import", "signpilot.interfaces.mcp_server",

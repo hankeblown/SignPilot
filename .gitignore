@@ -23,6 +23,11 @@ data/
 *.signpilot/
 vault.bin
 vault.key
+*.pfx
+*.p12
+*.p7s
+*.key
+.signpilot-update-*/
 history.db
 history.db-journal
 history.db-wal
