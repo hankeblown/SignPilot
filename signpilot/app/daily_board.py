@@ -9,7 +9,7 @@ from ..core import timeutil
 from ..core.assertion import dig
 from ..core.models import (
     ALREADY, CLAIMED, DONE, FAILED, READY, SKIPPED, UNAVAILABLE, UNVERIFIED,
-    E_AUTH, E_POLICY, E_RATE, E_VERIFY,
+    BUILTIN_REWARDS, E_AUTH, E_POLICY, E_RATE, E_VERIFY,
 )
 
 FRESH_FOR = datetime.timedelta(minutes=5)
@@ -55,6 +55,7 @@ def _revision(cap):
 
 
 _BLOCKING = (E_AUTH, E_POLICY, E_RATE, E_VERIFY)
+UNCERTAIN_CLAIMS = ("WB_UNCERTAIN", "CLAIM_UNCERTAIN", E_VERIFY)
 _WINDOW_ERRORS = {"WB_CLOSED", "WB_BACKGROUND", "WB_HIDDEN", "WB_UNREADABLE",
                   "WB_TIMEOUT", "WB_NO_OFFER", "WB_CHANGED", "WB_BLOCKED"}
 
@@ -98,6 +99,8 @@ class DailyBoard:
     def observe(self, cap, result):
         # A read-only query must never create a receipt or persist a balance,
         # provider message, response, account identifier or authentication data.
+        if result.extra.get("cached"):
+            return
         now = timeutil.now_in(timeutil.resolve_offset(cap, self.settings))
         at = now.isoformat()
         rev = _revision(cap)
@@ -141,6 +144,8 @@ class DailyBoard:
         with self._lock, self.storage.connect() as conn:
             rows = {r["service_id"]: dict(r) for r in conn.execute("SELECT * FROM status_cache")}
             for cid, (at, rev, quota) in list(self._quotas.items()):
+                if cid not in clocks:
+                    continue
                 row = rows.get(cid)
                 now = clocks.get(cid)
                 if (now and at.date() == now.date() and at.utcoffset() == now.utcoffset()
@@ -210,11 +215,14 @@ class DailyBoard:
         elif check:
             status, error = check["status"], check["error"]
             completed = status == ALREADY
-            # A card may remain clickable while the client processes a prior claim.
-            # Only a definite receipt may resolve a missing acknowledgement today.
-            if (_desktop_reward(cap) and today and today["error_code"] == "WB_UNCERTAIN"
-                    and not completed):
-                status, error = UNVERIFIED, "WB_UNCERTAIN"
+        # A provider may continue advertising a reward while processing the claim.
+        # A later READY cannot override an unknown outcome for the same day.
+        # Some rewards refresh after midnight. Retain the hold through the
+        # later of the local day boundary and the next provider refresh.
+        if (cap.id in BUILTIN_REWARDS and getattr(cap, "trust", "") == "builtin" and last
+                and last["error_code"] in UNCERTAIN_CLAIMS and not completed
+                and (today or last["ts"] >= start.strftime("%Y-%m-%d %H:%M:%S"))):
+            status, error = UNVERIFIED, last["error_code"]
         if not cap.enabled or missing:
             status = "DISABLED" if not cap.enabled else "MISSING"
             check, error, completed = None, "", False

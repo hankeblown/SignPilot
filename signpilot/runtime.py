@@ -65,7 +65,7 @@ class Runtime:
             self.approvals.prompter = approver
         self.runner = RunService(
             self.registry, self.vault, self.ledger, self.policy, self.settings, self.http, self.notifier,
-            approvals=self.approvals, daily_targets=self.daily_targets,
+            approvals=self.approvals, daily_targets=self.daily_targets, demo=demo,
         )
         self.compiler = CompileService(
             self.registry, self.vault, self.policy, self.settings, self.http, self.ledger

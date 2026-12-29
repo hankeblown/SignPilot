@@ -4,7 +4,7 @@ import sqlite3
 import threading
 from contextlib import contextmanager
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 # 迁移目标：每张表必须存在的列；旧库缺列时自动 ALTER TABLE 补齐（只增不减，幂等）
 _EXPECTED_COLUMNS = {
@@ -73,6 +73,13 @@ CREATE TABLE IF NOT EXISTS meta(
     key TEXT PRIMARY KEY,
     value TEXT
 );
+CREATE TABLE IF NOT EXISTS check_samples(
+    day TEXT NOT NULL,
+    service_id TEXT NOT NULL,
+    outcome TEXT NOT NULL CHECK(outcome IN ('success','failure','skipped')),
+    duration_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_check_samples_day ON check_samples(day, service_id);
 CREATE TABLE IF NOT EXISTS status_cache(
     service_id TEXT PRIMARY KEY,
     revision TEXT NOT NULL,

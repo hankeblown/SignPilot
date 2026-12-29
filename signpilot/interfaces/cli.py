@@ -450,21 +450,44 @@ def cmd_ledger(args):
     return 0
 
 
+def cmd_stability(args):
+    report = _rt(args).runner.stability.report(args.days)
+    if args.json:
+        _print_json(report)
+        return 0
+    print(f"本机实际记录 {report['start']} 至 {report['end']}  有样本 {report['covered_days']}/{args.days} 天  "
+          f"连续 {report['consecutive_days']} 天  三个平台都有记录 {report['all_platform_days']} 天")
+    for p in report["platforms"]:
+        print(p["name"], f"有样本 {p['covered_days']} 天，已领 {p['claims']['success']} 笔，已核对积分数 {p['with_amount']} 笔")
+        for key, name in (("checks", "查询"), ("claims", "领取")):
+            m = p[key]
+            rates = (f"成功 {m['success_rate']}% 失败 {m['failure_rate']}%" if m["attempts"] else "暂无样本")
+            elapsed = f"平均 {m['mean_ms']} ms  P95 {m['p95_ms']} ms" if m["timed"] else "暂无耗时"
+            print(f"  {name} {m['attempts']} 次  {rates}  结果未知 {m['uncertain']}  跳过 {m['skipped']}  {elapsed}")
+    return 0
+
+
 def cmd_report(args):
     rt = _rt(args)
     rep = rt.ledger.report(days=args.days)
     if args.json:
         _print_json(rep)
         return 0
+    def points(real, pending):
+        if not pending:
+            return f"+{real}" if real else "0"
+        prefix = f"+{real}，另有 " if real else ""
+        return f"{prefix}{pending} 笔积分数量待核对"
+
     print(f"价值报告（近 {rep['days']} 天）")
-    print(f"  今日真实到账：+{rep['today_real']}（估算 {rep['today_estimated']}）")
-    print(f"  区间真实到账：+{rep['period_real']}（估算 {rep['period_estimated']}）")
-    print(f"  累计真实到账：+{rep['total_real']}")
-    print(f"  成功 {rep['success_count']} 次 / 失败 {rep['failure_count']} 次 · 成功率 {rep['success_rate']}%")
+    for title, key in (("今日", "today"), ("区间", "period"), ("累计", "total")):
+        print(f"  {title}到账 {points(rep[key + '_real'], rep[key + '_pending_amount'])}（估算 {rep[key + '_estimated']}）")
+    rate = f"{rep['success_rate']}%" if rep["success_rate"] is not None else "暂无样本"
+    print(f"  成功 {rep['success_count']} 次 / 失败 {rep['failure_count']} 次 / 未确认 {rep['uncertain_count']} 次 · 成功率 {rate}")
     print(f"  连续 {rep['streak_days']} 天 · 活跃 {rep['active_days']} 天 · 节省约 {rep['minutes_saved']} 分钟")
     print(f"  账本哈希链：{'通过' if rep['chain']['ok'] else '异常'}（{rep['chain']['count']} 条）")
     for b in rep["by_service"]:
-        print(f"  - {b['name']}：真实 +{b['real']} / 估算 {b['estimated']} · 最近 {b['last_status']}")
+        print(f"  - {b['name']}　到账 {points(b['real'], b['pending_amount'])} / 估算 {b['estimated']} · 最近 {b['last_status']}")
     return 0
 
 
@@ -670,6 +693,10 @@ def build_parser():
     s.add_argument("--json", action="store_true")
     s.add_argument("--verify", action="store_true")
 
+    s = sub.add_parser("stability", help="查看本机三平台查询与领取统计")
+    s.add_argument("--days", type=int, choices=(7, 14), default=7)
+    s.add_argument("--json", action="store_true")
+
     s = sub.add_parser("report", help="价值报告")
     s.add_argument("--days", type=int, default=30)
     s.add_argument("--json", action="store_true")
@@ -743,6 +770,7 @@ def main(argv=None) -> int:
         "import-ledger": cmd_import_ledger,
         "ledger": cmd_ledger,
         "report": cmd_report,
+        "stability": cmd_stability,
         "heal": cmd_heal,
         "import-curl": cmd_import_curl,
         "mcp": cmd_mcp,

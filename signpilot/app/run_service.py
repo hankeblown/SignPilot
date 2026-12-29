@@ -12,9 +12,10 @@ from ..core.assertion import check_rule, dig, match_any_text
 from ..core.errors import HttpError, PolicyError
 from ..core import timeutil
 from .approval_service import ApprovalService
-from .daily_board import DailyBoard, quota_from_response
+from .daily_board import DailyBoard, UNCERTAIN_CLAIMS, period_start, quota_from_response
+from .stability import Stability
 from ..core.models import (
-    ALREADY, CLAIMED, DONE, FAILED, READY, SKIPPED, UNVERIFIED,
+    ALREADY, BUILTIN_REWARDS, CLAIMED, DONE, FAILED, READY, SKIPPED, UNVERIFIED,
     E_ASSERT, E_AUTH, E_NETWORK, E_NO_ASSERT, E_POLICY, E_RATE, E_REDIRECT,
     E_SCHEMA, E_SERVER, E_UNSUPPORTED, E_VERIFY, Result,
 )
@@ -56,7 +57,8 @@ def render_value(node, cap, vault, settings=None, now=None):
 
 
 class RunService:
-    def __init__(self, registry, vault, ledger, policy, settings, http, notifier, approvals=None, daily_targets=None):
+    def __init__(self, registry, vault, ledger, policy, settings, http, notifier, approvals=None, daily_targets=None,
+                 *, demo=False):
         self.registry = registry
         self.vault = vault
         self.ledger = ledger
@@ -67,12 +69,25 @@ class RunService:
         self.approvals = approvals or ApprovalService()
         self.daily_targets = daily_targets
         self.board = DailyBoard(settings, ledger.storage)
+        self.stability = Stability(ledger.storage, enabled=not demo)
         self.active = False
+        self._exiting = False
         self._lock = threading.Lock()
         self._scanning = set()
         self._cancel = threading.Event()
         self._log_lock = threading.Lock()
         self.logs = deque(maxlen=300)
+
+    def reserve_exit(self):
+        with self._lock:
+            if self._exiting or self.active or self._scanning or self.approvals.pending_summary():
+                return False
+            self._exiting = True
+            return True
+
+    def cancel_exit(self):
+        with self._lock:
+            self._exiting = False
 
     def query_status_one(self, rid: str, timeout: float = 6.0, *, show_client: bool = False) -> Result:
         """公开的只读状态查询入口：不与领取并发执行，避免绕过 active 互斥。"""
@@ -82,16 +97,23 @@ class RunService:
         # Scans of different platforms may overlap. A batch must not start
         # halfway through a scan and then be overwritten by its older status.
         with self._lock:
-            if self.active or rid in self._scanning:
+            if self._exiting or self.active or rid in self._scanning:
                 return Result(SKIPPED, "已有任务正在运行，请稍后再查询状态")
             self._scanning.add(rid)
         try:
             result = self._execute(cap, "status", "local", status_timeout=timeout, show_client=show_client)
-            self.board.observe(cap, result)
+            self._observe_check(cap, result)
             return result
         finally:
             with self._lock:
                 self._scanning.discard(rid)
+
+    def _observe_check(self, cap, result):
+        self.board.observe(cap, result)
+        try:
+            self.stability.observe(cap, result)
+        except Exception:
+            self.log("本次查询未写入运行统计，领取记录不受影响", "warn")
 
     # ---------- 日志 ----------
     def log(self, text: str, level: str = "info"):
@@ -187,6 +209,13 @@ class RunService:
             return self._execute_status(cap, status_timeout)
         return self._execute_claim(cap)
 
+    def _builtin_day(self, cap):
+        now = timeutil.now_in(timeutil.resolve_offset(cap, self.settings))
+        last, proofs = self.ledger.daily_receipts({cap.id: now.date().isoformat()},
+                                                   period_starts={cap.id: period_start(cap, now)})
+        check = self.board.snapshot({cap.id: now}).get(cap.id)
+        return self.board.describe(cap, last.get(cap.id), proofs.get(cap.id), [], now, check)
+
     def _execute_builtin(self, cap, action: str, status_timeout: float = 6.0, show_client: bool = False) -> Result:
         """执行内置本机适配器（WorkBuddy / Trae CN / Qoder CN），并做二次核验。"""
         t0 = time.time()
@@ -210,6 +239,11 @@ class RunService:
         ctx.status_timeout = min(status_timeout, float(self.settings.get("timeout_sec", 15)))
         ctx.show_client = show_client and action == "status" and getattr(cap, "desktop_only", False)
 
+        if action == "status" and cap.id == "workbuddy" and cap.desktop_only and not ctx.show_client:
+            if self._builtin_day(cap)["completed"]:
+                return Result(ALREADY, "今天已确认领取，沿用本机记录，未访问 WorkBuddy",
+                              verified=True, extra={"cached": True})
+
         def done(res: Result) -> Result:
             res.message = redact(res.message, self.vault)
             res.detail = redact(res.detail, self.vault)
@@ -229,18 +263,24 @@ class RunService:
                     if v is not None:
                         if v.verified and v.status in (CLAIMED, ALREADY):
                             res.verified = True
-                            if res.extra.get("campaign_id"):
-                                res.message = v.message
-                                res.amount_real = v.amount_real
-                                if v.amount_real:
-                                    res.amount_estimated = 0
-                            elif res.amount_real == 0 and res.amount_estimated > 0:
-                                res.amount_real = res.amount_estimated
+                            res.message = v.message
+                            res.amount_real = v.amount_real
+                            if (cap.id == "trae_cn" and v.amount_real and res.amount_estimated
+                                    and v.amount_real != res.amount_estimated):
+                                res.amount_real = res.amount_estimated = 0
+                                res.message = "已签到，两次返回的奖励数不一致，请在 Trae CN 核对"
+                            elif v.amount_real:
                                 res.amount_estimated = 0
+                                res.message = f"平台已确认领取 {v.amount_real} 积分"
+                            else:
+                                res.message = "平台已确认领取，奖励数待核对"
                         elif v.status == FAILED:
                             return done(Result(FAILED, v.message or "二次核验未通过", error_code=E_VERIFY))
-                except Exception as exc:
-                    self.log(f"[{cap.name}] 二次核验跳过：{exc}", "warn")
+                except Exception:
+                    self.log(f"[{cap.name}] 二次核验暂未完成", "warn")
+                if not res.verified:
+                    return done(Result(UNVERIFIED, "请求已发送，请在客户端核对，今天不会重复提交",
+                                       error_code="CLAIM_UNCERTAIN"))
             return done(res)
         except Exception as exc:
             msg = redact(str(exc), self.vault)[:200]
@@ -420,7 +460,7 @@ class RunService:
         if channel == "cli" and confirm:
             channel = "cli-auto"
         with self._lock:
-            if self.active or self._scanning:
+            if self._exiting or self.active or self._scanning:
                 return {"ok": False, "message": "已有任务正在运行，请稍候"}
             self.active = True
         try:
@@ -463,6 +503,13 @@ class RunService:
                     pre_results.append((cap, res))
                     self.ledger.audit("runner", "policy.deny", cap.id, "denied", reason)
                     continue
+                if action == "claim" and cap.id in BUILTIN_REWARDS and cap.trust == "builtin" and not dry_run:
+                    day = self._builtin_day(cap)
+                    if day["completed"] or day["error_code"] in UNCERTAIN_CLAIMS:
+                        reason = "今天已领，已跳过" if day["completed"] else "上一次结果未确认，请先在客户端核对"
+                        pre_results.append((cap, Result(SKIPPED, reason, error_code="SKIP_CONFIRMED"
+                                                        if day["completed"] else "SKIP_UNCERTAIN")))
+                        continue
                 if cap.runtime == "http":
                     missing = [k for k in cap.secrets if not self.vault.has(k)]
                     if missing:
@@ -544,7 +591,14 @@ class RunService:
                 # place, so replace the stale offer without creating a receipt.
                 station_only = (cap.id == "workbuddy" and getattr(cap, "desktop_only", False)
                                 and res.status == SKIPPED and res.error_code == "WB_STATION")
-                if action == "status" or station_only:
+                if res.error_code in ("SKIP_CONFIRMED", "SKIP_UNCERTAIN"):
+                    pass
+                elif action == "status":
+                    if runner == "local":
+                        self._observe_check(cap, res)
+                    else:
+                        self.board.observe(cap, res)
+                elif station_only:
                     self.board.observe(cap, res)
                 elif action == "claim":
                     self.board.forget(cap.id)

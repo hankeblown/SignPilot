@@ -151,7 +151,9 @@ class DesktopRewardsTests(RuntimeCase):
                 day = self.service()["daily"]
                 self.assertTrue(day["completed"])
                 self.assertEqual(day["checked_at"], "2026-12-29 11:20:00")
-                self.assertEqual(day["last_checked_at"], "2026-12-29 12:42:01")
+                # A cache hit is not a new client observation.
+                self.assertEqual(day["last_checked_at"], "2026-12-29 11:20:00")
+                self.assertEqual(self.calls, ["status"])
         with clock_at("2026-12-30T00:01:00+08:00"):
             self.assertFalse(self.service()["daily"]["completed"])
             self.assertIsNone(self.service()["daily"]["checked_at"])
@@ -254,6 +256,7 @@ class DesktopRewardsTests(RuntimeCase):
         self.rt.registry.workbuddy_client = client
         self.rt.registry.scan()
         for display, setting, expected in ((True, 15, 9), (False, 15, 6), (True, 3, 3)):
+            self.rt.runner.board.forget("workbuddy")  # Exercise the actual reader in each case.
             self.rt.settings.update({"timeout_sec": setting})
             status, body = http_post(url, {**target, "show_client": display}, auth)
             self.assertEqual(status, 200)

@@ -14,6 +14,7 @@ DUPLICATE = "DUPLICATE"      # 同日重复运行，未重复计入收益
 
 OK_STATUSES = (CLAIMED, ALREADY, DONE, READY)
 SUCCESS_STATUSES = (CLAIMED, ALREADY, DONE)
+BUILTIN_REWARDS = {"trae_cn": "Trae CN", "qoder_cn": "Qoder CN", "workbuddy": "WorkBuddy"}
 
 # 错误分类
 E_AUTH = "AUTH_EXPIRED"

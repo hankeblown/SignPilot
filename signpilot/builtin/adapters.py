@@ -36,6 +36,17 @@ class TaskResult:
     error_code: str = ""
 
 
+def _uncertain():
+    return TaskResult(UNVERIFIED, "领取请求可能已送达。请在官方客户端核对，今天不会再次提交。",
+                      error_code="CLAIM_UNCERTAIN")
+
+
+def _points(value):
+    # No inferred default reward. Booleans, negative values and partial amounts
+    # must never become positive receipts through int() conversion.
+    return value if type(value) is int and 0 < value <= 2**53 - 1 else 0
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -263,17 +274,32 @@ class TraeCNAdapter(LocalAdapterBase):
             return TaskResult(UNAVAILABLE, "签到活动未开启或账号无资格")
         if st.get("checked_in") is True:
             return TaskResult(ALREADY, "今日已签到", amount=st.get("credits"), verified=True)
-        code, body = _tra_post(TRA_CLAIM, h, {"req_source": 1})
+        if st.get("checked_in") is not False:
+            return TaskResult(UNVERIFIED, "未能确认是否已签到，请在 Trae CN 查看", error_code="SCHEMA_CHANGED")
+        try:
+            code, body = _tra_post(TRA_CLAIM, h, {"req_source": 1})
+        except Exception:
+            return _uncertain()
+        if code in (401, 403):
+            raise AdapterAuthError("请重新登录 Trae CN")
+        if code == 429:
+            return TaskResult(FAILED, "请求频繁，请稍后再查", error_code="RATE_LIMITED")
+        if not 200 <= code < 300 or not isinstance(body, dict):
+            return _uncertain()
         data = body.get("data") if isinstance(body.get("data"), dict) else {}
-        credits = body.get("credits") if isinstance(body.get("credits"), int) else data.get("credits")
+        credits = _points(body.get("credits")) or _points(data.get("credits"))
         msg = str(body.get("message") or body.get("msg") or "")
-        if body.get("code") == 0:
+        if type(body.get("code")) is int and body["code"] == 0:
+            # Keep the submitting session only on this invocation's context.
+            # Reopening the client here could verify a different signed-in user.
+            if ctx is not None:
+                ctx.trae_session = h
             return TaskResult(CLAIMED, "签到成功", amount=credits)
-        if "已签" in msg or "already" in msg.lower():
+        if "已签到" in msg or "already checked in" in msg.lower():
             return TaskResult(ALREADY, "今日已签到", amount=credits, verified=True)
         if body.get("code") == 9074:
-            return TaskResult(FAILED, "当前参与用户过多（限流），请稍后重试")
-        return TaskResult(FAILED, (msg or "HTTP %d" % code)[:160])
+            return TaskResult(FAILED, "当前参与用户过多，请稍后重试", error_code="RATE_LIMITED")
+        return _uncertain()
 
     def status(self, ctx):
         st = self._status(self._headers(), timeout=getattr(ctx, "status_timeout", 6.0))
@@ -281,10 +307,12 @@ class TraeCNAdapter(LocalAdapterBase):
             return TaskResult(UNAVAILABLE, "签到活动未开启或账号无资格")
         if st.get("checked_in") is True:
             return TaskResult(ALREADY, "今日已签到", amount=st.get("credits"), verified=True)
+        if st.get("checked_in") is not False:
+            return TaskResult(UNVERIFIED, "未能确认是否已签到，请在 Trae CN 查看", error_code="SCHEMA_CHANGED")
         return TaskResult(READY, "今日未签到，可领取")
 
     def verify(self, ctx, result):
-        st = self._status(self._headers())
+        st = self._status(ctx.trae_session)
         ok = st.get("checked_in") is True
         return TaskResult(CLAIMED if ok else FAILED,
                           "已确认签到" if ok else "状态未确认到已签到",
@@ -302,6 +330,20 @@ QD_FAILURE = {
     "RISK_DEPENDENCY_UNAVAILABLE": "风控服务暂不可用，稍后重试",
     "SAME_PERSON_ALREADY_CLAIMED": "本轮已达到每人领取上限",
 }
+
+_QD_REASONS = {
+    "REDEMPTION_CODE_OUT_OF_STOCK": "QD_SOLD_OUT",
+    "ACHIEVEMENT_NOT_COMPLETED": "QD_TASK",
+    "CAMPAIGN_NOT_ACTIVE": "QD_INACTIVE",
+    "RISK_BLOCKED": "QD_INELIGIBLE",
+    "RISK_DEPENDENCY_UNAVAILABLE": "QD_LATER",
+    "SAME_PERSON_ALREADY_CLAIMED": "QD_LIMIT",
+}
+
+
+def _qoder_unavailable(reason):
+    return TaskResult(UNAVAILABLE, QD_FAILURE.get(reason) or "目前没有可领取的积分活动，请稍后刷新状态",
+                      error_code=_QD_REASONS.get(reason, "QD_NO_OFFER"))
 
 
 def _qd_req(base, path, token, method="GET", body=None, timeout=20):
@@ -371,7 +413,7 @@ class QoderCNAdapter(LocalAdapterBase):
                         "kind": str(b.get("kind") or "").upper(),
                         "action": str(c.get("actionType") or c.get("action_type") or "").upper(),
                         "status": str(c.get("claimStatus") or c.get("claim_status") or "").upper(),
-                        "amount": int(b.get("amount") or 0),
+                        "amount": _points(b.get("amount")),
                         "reason": str(c.get("unavailableReason") or ""),
                     })
                 return items
@@ -383,38 +425,49 @@ class QoderCNAdapter(LocalAdapterBase):
 
     @staticmethod
     def _daily(items):
-        return [c for c in items if c["action"] in ("", "CLAIM_BENEFIT") and c["kind"] in ("", "CREDITS")]
+        return [c for c in items if c["action"] in ("", "CLAIM_BENEFIT") and c["kind"] == "CREDITS"]
+
+    @staticmethod
+    def _offer(daily):
+        claimable = [c for c in daily if c["status"] == "CLAIMABLE"]
+        if len(claimable) > 1 or (claimable and not claimable[0]["id"]):
+            return None, TaskResult(UNVERIFIED, "无法唯一确定本次积分活动，请在 Qoder CN 查看",
+                                    error_code="QD_AMBIGUOUS")
+        if claimable:
+            return claimable[0], None
+        claimed = next((c for c in daily if c["status"] == "CLAIMED"), None)
+        if claimed:
+            return None, QoderCNAdapter._already(claimed)
+        reason = next((c.get("reason") for c in daily if c.get("reason")), "")
+        return None, _qoder_unavailable(reason)
 
     def run(self, ctx):
         token = self._token()
         daily = self._daily(self._campaigns(token))
-        claimable = [c for c in daily if c["status"] == "CLAIMABLE"]
-        if not claimable:
-            claimed = next((c for c in daily if c["status"] == "CLAIMED"), None)
-            if claimed:
-                return self._already(claimed)
-            reason = next((c["reason"] for c in daily if c["reason"]), "")
-            return TaskResult(UNAVAILABLE, QD_FAILURE.get(reason) or "当前无可领活动（免费用户/非当日窗口/名额已发完）")
-        target = claimable[0]
-        if not target["id"]:
-            return TaskResult(FAILED, "活动缺少标识，未执行领取")
+        target, stop = self._offer(daily)
+        if stop:
+            return stop
         amount = target["amount"]
         try:
             code, payload = _qd_req(QD_OPENAPI, "/sash/api/v1/me/campaigns/%s/claim" % quote(target["id"], safe=""),
                                     token, "POST", {})
-        except Exception as exc:
-            code, payload = 0, {"error": str(exc)[:120]}
+        except Exception:
+            return _uncertain()
         if code in (401, 403):
             raise AdapterAuthError("Qoder CN 登录态已失效")
+        if not isinstance(payload, dict) or code >= 500:
+            return _uncertain()
         status = str(payload.get("status") or "").upper()
         failure = str(payload.get("failureCode") or "").upper()
         if failure == "ALREADY_CLAIMED" or (status == "CLAIMED" and payload.get("replayed")):
             return TaskResult(ALREADY, "今日已领取（幂等确认）", amount=amount, verified=True)
         if failure in QD_FAILURE:
-            return TaskResult(UNAVAILABLE, QD_FAILURE[failure])
+            return _qoder_unavailable(failure)
         if 200 <= code < 300 and not failure and status in ("", "CLAIMED"):
+            if ctx is not None:
+                ctx.qoder_session = token
             return TaskResult(CLAIMED, "领取请求已提交", amount=amount, extra={"campaign_id": target["id"]})
-        return TaskResult(FAILED, str(payload.get("message") or payload.get("error") or ("HTTP %d" % code))[:160])
+        return _uncertain()
 
     @staticmethod
     def _already(item):
@@ -424,22 +477,16 @@ class QoderCNAdapter(LocalAdapterBase):
 
     def status(self, ctx):
         daily = self._daily(self._campaigns(self._token(), timeout=getattr(ctx, "status_timeout", 6.0)))
-        cl = next((c for c in daily if c["status"] == "CLAIMABLE"), None)
-        if cl:
-            return TaskResult(READY, "今日可领取 Credits", amount=cl["amount"])
-        claimed = next((c for c in daily if c["status"] == "CLAIMED"), None)
-        if claimed:
-            return self._already(claimed)
-        reason = next((c["reason"] for c in daily if c["reason"]), "")
-        return TaskResult(UNAVAILABLE, QD_FAILURE.get(reason) or "当前无可领活动")
+        cl, stop = self._offer(daily)
+        return stop or TaskResult(READY, "今日可领取 Credits", amount=cl["amount"])
 
     def verify(self, ctx, result):
-        daily = self._daily(self._campaigns(self._token()))
+        daily = self._daily(self._campaigns(ctx.qoder_session))
         target = (result.extra or {}).get("campaign_id")
         confirmed = next((c for c in daily if target and c["id"] == target and c["status"] == "CLAIMED"), None)
         ok = confirmed is not None
         return TaskResult(CLAIMED if ok else FAILED,
-                          "已确认到账" if ok else "未能确认本次活动状态",
+                          "已确认本次领取" if ok else "未能确认本次活动状态",
                           amount=confirmed["amount"] if ok else None, verified=ok)
 
 
@@ -491,7 +538,7 @@ class BuiltinCapability:
             return Result(SKIPPED, "该能力不支持只读状态查询")
         status = res.status
         msg = res.message or ""
-        amt = res.amount
+        amt = _points(res.amount)
         verified = bool(res.verified)
         real = 0
         est = 0

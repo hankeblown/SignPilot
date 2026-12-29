@@ -11,7 +11,8 @@ import uuid
 from typing import List, Optional
 
 from ..core import timeutil
-from ..core.models import CLAIMED, ALREADY, FAILED, SKIPPED, DUPLICATE
+from ..core.models import ALREADY, BUILTIN_REWARDS, CLAIMED, DUPLICATE, FAILED, SKIPPED
+from .stability import outcome_for
 
 GENESIS = "GENESIS"
 
@@ -353,6 +354,13 @@ class LedgerService:
         def est_of(rs):
             return sum(int(r["amount_estimated"] or 0) for r in rs if r["status"] == CLAIMED)
 
+        def pending_amount(r):
+            return (r["service_id"] in BUILTIN_REWARDS and r["action"] == "claim"
+                    and r["status"] == CLAIMED and r["verified"] and not r["amount_real"])
+
+        def pending_of(rs):
+            return sum(1 for r in rs if pending_amount(r))
+
         today_rows = [r for r in valid if r["date"] == today_s]
         period_rows = [r for r in valid if r["date"] >= cutoff]
 
@@ -373,15 +381,18 @@ class LedgerService:
         hm = {}
         for r in valid:
             if r["date"] >= start.isoformat() and r["status"] in (CLAIMED, ALREADY) and r["verified"]:
-                info = hm.setdefault(r["date"], {"services": set(), "real": 0})
+                info = hm.setdefault(r["date"], {"services": set(), "real": 0, "pending_amount": 0})
                 info["services"].add(r["service_id"])
+                if pending_amount(r):
+                    info["pending_amount"] += 1
                 if r["status"] == CLAIMED:
                     info["real"] += int(r["amount_real"] or 0)
         heatmap = []
         for i in range(14 * 7):
             d = (start + datetime.timedelta(days=i)).isoformat()
             info = hm.get(d, {"services": set(), "real": 0})
-            heatmap.append({"date": d, "count": len(info["services"]), "real": info["real"]})
+            heatmap.append({"date": d, "count": len(info["services"]), "real": info["real"],
+                            "pending_amount": info.get("pending_amount", 0)})
 
         by = {}
         for r in period_rows:
@@ -391,6 +402,7 @@ class LedgerService:
                 "last_status": "", "last_ts": "", "last_message": "",
             })
             b["runs"] += 1
+            b["pending_amount"] = b.get("pending_amount", 0) + int(pending_amount(r))
             if r["status"] == CLAIMED and r["verified"]:
                 b["real"] += int(r["amount_real"] or 0)
             if r["status"] == CLAIMED:
@@ -398,23 +410,27 @@ class LedgerService:
             if not b["last_ts"]:
                 b["last_ts"], b["last_status"], b["last_message"] = r["ts"], r["status"], r["message"]
 
-        claim_rows = [r for r in period_rows if r["action"] == "claim"]
-        success_count = sum(1 for r in claim_rows if r["status"] in (CLAIMED, ALREADY))
-        failure_count = sum(1 for r in claim_rows if r["status"] == FAILED)
-        total_decided = success_count + failure_count
-        success_rate = round(100.0 * success_count / total_decided, 1) if total_decided else None
-
-        # 每个平台的成功率（健康度）
+        # Match the 7/14-day report. A status of ALREADY is not a successful
+        # attempt, and an unresolved submission is neither a win nor a failure.
+        outcomes = {"success": 0, "failure": 0, "uncertain": 0}
         claim_by = {}
-        for r in claim_rows:
+        for r in period_rows:
+            if r["action"] != "claim":
+                continue
+            outcome = outcome_for("claim", r["status"], r["verified"], r["error_code"],
+                                  builtin=r["service_id"] in BUILTIN_REWARDS)
+            if outcome == "skipped":
+                continue
+            outcomes[outcome] += 1
             stat = claim_by.setdefault(r["service_id"], [0, 0])
-            if r["status"] in (CLAIMED, ALREADY):
-                stat[0] += 1
-            elif r["status"] == FAILED:
-                stat[1] += 1
+            stat[0] += int(outcome == "success")
+            stat[1] += 1
+        success_count = outcomes["success"]
+        attempts = sum(outcomes.values())
+        success_rate = round(100.0 * success_count / attempts, 1) if attempts else None
         for b in by.values():
-            s_cnt, f_cnt = claim_by.get(b["service_id"], [0, 0])
-            b["success_rate"] = round(100.0 * s_cnt / (s_cnt + f_cnt), 1) if (s_cnt + f_cnt) else None
+            successes, n = claim_by.get(b["service_id"], [0, 0])
+            b["success_rate"] = round(100.0 * successes / n, 1) if n else None
 
         # 自愈统计（来自审计日志）
         with self.storage.connect() as conn:
@@ -445,15 +461,17 @@ class LedgerService:
         for i in range(min(days, 14)):
             d = (today - datetime.timedelta(days=i)).isoformat()
             dr = [r for r in period_rows if r["date"] == d]
-            daily.append({"date": d, "real": real_of(dr), "estimated": est_of(dr)})
+            daily.append({"date": d, "real": real_of(dr), "estimated": est_of(dr), "pending_amount": pending_of(dr)})
         daily.reverse()
 
         result = {
             "generated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "days": days,
             "today_real": real_of(today_rows),
+            "today_pending_amount": pending_of(today_rows),
             "today_estimated": est_of(today_rows),
             "period_real": period_real,
+            "period_pending_amount": pending_of(period_rows),
             "period_estimated": est_of(period_rows),
             "today_value_yuan": today_value_yuan,
             "period_value_yuan": period_value_yuan,
@@ -465,9 +483,11 @@ class LedgerService:
                 "note": "apply_rate 为候选方案被应用的比例，不代表修复成功率",
             },
             "total_real": real_of(valid),
+            "total_pending_amount": pending_of(valid),
             "total_estimated": est_of(valid),
             "success_count": success_count,
-            "failure_count": failure_count,
+            "failure_count": outcomes["failure"],
+            "uncertain_count": outcomes["uncertain"],
             "success_rate": success_rate,
             "active_days": len({r["date"] for r in valid if r["status"] in (CLAIMED, ALREADY, "DONE")}),
             "streak_days": streak,
