@@ -62,7 +62,9 @@ The dashboard answers three questions.
 
 ### Windows download
 
-[Download the latest SignPilot.exe](https://github.com/hankeblown/SignPilot/releases/latest) — Windows 10/11, single file (~8 MB), no Python required.
+[Download the latest SignPilot.exe](https://github.com/hankeblown/SignPilot/releases/latest/download/SignPilot.exe) · [Download SHA256SUMS.txt](https://github.com/hankeblown/SignPilot/releases/latest/download/SHA256SUMS.txt) · [Release notes](https://github.com/hankeblown/SignPilot/releases/latest)
+
+Runs as a single file on Windows 10/11 x64. No Python installation is required.
 
 - Verify the download with `Get-FileHash .\SignPilot.exe -Algorithm SHA256` or `certutil -hashfile .\SignPilot.exe SHA256` against `SHA256SUMS.txt` in the Release assets.
 - The exe is currently **unsigned** unless Azure Trusted Signing is configured; SmartScreen/Defender may warn. There is **no auto-update**; download new versions manually from Releases.

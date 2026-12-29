@@ -72,7 +72,9 @@ SignPilot 在你的电脑上做三件事：
 
 ### Windows 直接下载
 
-[下载最新版 SignPilot.exe](https://github.com/hankeblown/SignPilot/releases/latest)（Windows 10/11，单文件约 8 MB，无需安装 Python）
+[下载最新版 SignPilot.exe](https://github.com/hankeblown/SignPilot/releases/latest/download/SignPilot.exe) · [下载 SHA256SUMS.txt](https://github.com/hankeblown/SignPilot/releases/latest/download/SHA256SUMS.txt) · [查看发布说明](https://github.com/hankeblown/SignPilot/releases/latest)
+
+适用于 Windows 10/11 x64。单文件运行，无需安装 Python。
 
 - 下载后建议用 `Get-FileHash .\SignPilot.exe -Algorithm SHA256` 或 `certutil -hashfile .\SignPilot.exe SHA256`，与 Release 附件 `SHA256SUMS.txt` 比对。
 - exe 当前**未做代码签名**（配置 Azure Trusted Signing 后 Release 会自动签名），SmartScreen/Defender 可能提示风险；**无自动更新机制**，请手动从 Releases 下载新版本并重新校验。
@@ -334,7 +336,7 @@ SignPilot.exe desktop --no-window --autorun
 
 ```bash
 python -m pip install pyinstaller
-python scripts/build_exe.py        # 产物：dist/SignPilot.exe（约 8 MB）
+python scripts/build_exe.py        # 生成 dist/SignPilot.exe
 ```
 
 - 双击 `SignPilot.exe` 打开独立控制台窗口。再次启动会唤醒已有窗口。
