@@ -19,7 +19,10 @@ function signPilotDashboard(services, todayReal) {
   const retry = groups.todo.filter((s) => s.daily.stage === "retry").length;
   const direct = groups.todo.filter((s) => s.daily.stage === "ready" && s.daily.status === "UNKNOWN").length;
   const waiting = groups.held.filter((s) => s.daily.stage === "waiting" && !s.desktop_only).length;
-  const other = groups.held.find((s) => !groups.login.includes(s) && (s.desktop_only || s.daily.stage !== "waiting"));
+  const skipped = groups.held.filter((s) => s.desktop_only &&
+    ["WB_CLOSED", "WB_STATION", "WB_HIDDEN", "WB_BACKGROUND"].includes(s.daily.error_code));
+  const other = groups.held.find((s) => !groups.login.includes(s) && (s.desktop_only || s.daily.stage !== "waiting") &&
+    (active.length === 1 || !skipped.includes(s)));
   let title = "暂无可领取的积分";
   if (!active.length) title = "暂无启用平台";
   else if (complete) title = "今日已完成";
@@ -35,6 +38,7 @@ function signPilotDashboard(services, todayReal) {
   if (pending && ready) note.push(pending + " 个待查询");
   if (login && (ready || pending || direct)) note.push(login + " 个需登录");
   if (waiting) note.push(waiting + " 个暂不可领");
+  if (skipped.length && active.length > 1) note.push("已跳过 WorkBuddy");
   return { groups, title, note: note.join(" · "), complete };
 }
 
@@ -73,6 +77,78 @@ signPilotDashboard.clientHint = function (code) {
 signPilotDashboard.clientLabel = function (code) {
   return Object.hasOwn(CLIENT_STATES, code) ? CLIENT_STATES[code][0] : "";
 };
+
+const NEXT_STEPS = {
+  QD_SOLD_OUT: "今天的名额已发完，下次活动开放后再查",
+  QD_TASK: "请先在 Qoder CN 完成新人任务",
+  QD_INACTIVE: "活动尚未开始或已结束，请在客户端查看活动时间",
+  QD_INELIGIBLE: "平台暂不允许领取，请在客户端核对参加条件",
+  QD_LATER: "平台服务暂不可用，请稍后刷新",
+  QD_LIMIT: "本轮已达领取上限，请等下一轮活动",
+  QD_NO_OFFER: "平台当前没有可领取的积分活动",
+  QD_AMBIGUOUS: "无法确定要领取的活动，请在 Qoder CN 查看",
+  CLAIM_UNCERTAIN: "请求可能已送达，请在客户端核对，今天不会重复提交",
+  VERIFY_FAILED: "未能确认本次结果，请先在平台核对",
+  SKIP_UNCERTAIN: "上次结果未确认，请在客户端核对",
+  SKIP_CONFIRMED: "今天已领，已跳过",
+};
+
+signPilotDashboard.nextStep = function (item) {
+  if (item.status === "CLAIMED" && item.verified && !item.amount_real) {
+    return "已领取，积分数量待核对";
+  }
+  if (Object.hasOwn(NEXT_STEPS, item.error_code)) return NEXT_STEPS[item.error_code];
+  return signPilotDashboard.clientHint(item.error_code);
+};
+
+signPilotDashboard.checkSummary = function (rows) {
+  const counts = new Map();
+  for (const r of rows) {
+    let label = "未确认";
+    if (r.status === "READY") label = "可领取";
+    else if (r.status === "ALREADY" && r.verified !== false) label = "已领";
+    else if (r.error_code === "AUTH_EXPIRED") label = "需登录";
+    else if (["WB_CLOSED", "WB_BACKGROUND", "WB_STATION", "WB_HIDDEN"].includes(r.error_code) ||
+             r.status === "SKIPPED") label = "跳过";
+    else if (r.status === "FAILED") label = "查询失败";
+    else if (r.status === "UNAVAILABLE") label = "暂不可领";
+    counts.set(label, (counts.get(label) || 0) + 1);
+  }
+  const order = ["可领取", "已领", "需登录", "暂不可领", "跳过", "未确认", "查询失败"];
+  return {ok: !counts.has("未确认") && !counts.has("查询失败"),
+    text: order.filter((k) => counts.has(k)).map((k) => k + " " + counts.get(k)).join(" · ") || "没有可查询的平台"};
+};
+
+signPilotDashboard.percent = (n) => Number.isFinite(n) ? n + "%" : "—";
+signPilotDashboard.pollDialog = ({settingsOpen, updater, saving, desktop, pendingCode}) =>
+  !!((settingsOpen && updater && !saving) || (desktop && pendingCode));
+
+signPilotDashboard.updateView = function (status, auto = false) {
+  const phase = status?.phase;
+  const version = status?.latest ? "v" + status.latest + " " : "";
+  const messages = {
+    checking: "正在检查新版本…",
+    current: "没有更高版本可用",
+    downloading: "正在下载 " + version + (status?.progress || 0) + "%",
+    verifying: "正在核对文件、发布者和版本…",
+    ready: version + "已通过签名验证。" + (auto ? "空闲退出时自动安装，也可立即重启。" : "点击「安装并重启」完成更新。"),
+    installing: "正在退出并更新，请稍候…",
+    error: status?.message || "更新未完成，当前版本已保留。",
+  };
+  const previous = {
+    "rolled-back": "上次更新启动失败，已恢复原版本。可重新检查更新。",
+    rejected: "上次安装未通过检查，已保留原版本。请重新下载。",
+    installed: "上次更新已完成。",
+    recovery: "上次更新保留了备份，请先核对当前版本。",
+  };
+  const available = !!status && !["invalid","checking"].includes(status.signature);
+  return {message: Object.hasOwn(messages, phase) ? messages[phase] : "", available,
+    previous: Object.hasOwn(previous, status?.previous) ? previous[status.previous] : "",
+    busy: ["checking","downloading","verifying","installing"].includes(phase),
+    restart: available && phase === "ready"};
+};
+signPilotDashboard.latency = (ms) => !Number.isFinite(ms) || ms <= 0 ? "—" :
+  ms < 1000 ? ms + " 毫秒" : Number((ms / 1000).toFixed(2)) + " 秒";
 
 signPilotDashboard.workBuddyFeedback = function (result, services) {
   const skipped = ["WB_CLOSED", "WB_BACKGROUND", "WB_UNREADABLE", "WB_HIDDEN",
@@ -142,6 +218,7 @@ signPilotDashboard.recordPageTarget = function (page, pages, step, pending) {
 };
 
 signPilotDashboard.recordStatus = function (row) {
+  if (row.status === "FAILED" && row.error_code === "VERIFY_FAILED") return "UNVERIFIED";
   if (!row.verified && ["CLAIMED", "ALREADY", "DONE"].includes(row.status)) return "UNVERIFIED";
   return row.status;
 };
@@ -173,6 +250,9 @@ signPilotDashboard.amountLabel = function (amount) {
   const prefix = scaled === short ? sign : amount < 0 ? "≈−" : "≈";
   return prefix + short + unit;
 };
+
+signPilotDashboard.rewardAmount = (amount, pending) =>
+  !amount && pending > 0 ? "待核对" : signPilotDashboard.amountLabel(amount || 0);
 
 // Reject invalid slots before saving. Support the scheduler's Chinese list separators.
 signPilotDashboard.schedule = function (input) {

@@ -108,6 +108,10 @@
             <button data-filter="done" aria-pressed="false">已完成</button>
             <button data-filter="off" aria-pressed="false" hidden>未启用</button>
           </div>
+          <div id="lastAction" class="last-action" hidden>
+            <span id="lastActionText" role="status"></span>
+            <button class="icon-btn" aria-label="收起本次结果" id="dismissResult"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
+          </div>
           <div id="serviceList" class="service-list"></div>
           <span class="sr-only" id="svcCount" aria-live="polite"></span>
         </section>
@@ -160,6 +164,19 @@
           <div class="heat-legend">已领取平台数 <span>少</span><i></i><i class="lv1"></i><i class="lv2"></i><i class="lv3"></i>多</div>
         </section>
       </div>
+      <details class="card stability" id="stability">
+        <summary><span>运行统计</span><span class="muted">查询与领取成功率</span><svg class="ico chevron" aria-hidden="true"><use href="#i-down"/></svg></summary>
+        <div class="card-head">
+          <p id="sampleDays" role="status">正在读取本机记录…</p>
+          <div class="range" id="sampleRange" role="group" aria-label="统计周期">
+            <button data-window="7" aria-pressed="true">7 天</button>
+            <button data-window="14" aria-pressed="false">14 天</button>
+          </div>
+        </div>
+        <div class="sample-calendar" id="sampleCalendar"></div>
+        <div id="sampleMetrics"></div>
+        <p class="hint">只统计本机三个内置平台，按北京时间计日。成功率和失败率使用同一批实际尝试，未确认的结果单列。已领、无资格和未打开客户端不会算作领取失败。缓存和演示不计入样本。</p>
+      </details>
       <section class="card ledger-card" aria-label="领取明细">
         <div class="card-head">
           <h2>领取明细</h2><span class="muted" id="ledgerCount" role="status"></span>
@@ -354,7 +371,16 @@
             <span id="currentVersion"></span>
             <button class="btn btn-sm" id="btnCheckUpdates">检查更新</button>
           </div>
+          <p id="lastInstall" class="hint" role="status" hidden></p>
+          <div id="autoUpdateOptions" hidden>
+            <label class="setting-row">退出时自动更新<input class="switch" type="checkbox" id="setAutoUpdate" aria-describedby="autoUpdateHint"></label>
+            <p class="hint" id="autoUpdateHint">开启后每天最多自动检查一次。在后台下载并核对签名，退出程序时安装。不会打断领取。</p>
+          </div>
           <div id="updateInfo" class="hint" role="status" hidden></div>
+          <div class="update-actions">
+            <button class="btn btn-sm" id="btnPrepareUpdate" hidden>下载并验证</button>
+            <button class="btn btn-primary btn-sm" id="btnApplyUpdate" hidden>安装并重启</button>
+          </div>
           <a id="releaseLink" href="https://github.com/hankeblown/SignPilot/releases/latest" target="_blank" rel="noopener noreferrer" hidden>打开 GitHub 最新发布页 ↗</a>
         </section>
         <section id="scheduleSettings" class="form-section" hidden>

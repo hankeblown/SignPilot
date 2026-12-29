@@ -6,6 +6,7 @@
     data: null, busy: false, checking: false, page: "today", days: 7,
     expanded: new Map(), more: new Set(), themeBusy: false,
     recordPage: 1, recordPages: 1, recordRequest: 0, searchTimer: null,
+    sampleDays: 7, sampleRequest: 0, sampleStamp: 0,
     generation: 0, filter: "all", visible: [], offline: false, rowsHtml: null,
     logBoundary: null, modalOk: null, claimGuard: null,
     phase: "", started: 0, ticker: null, approvalTimer: null,
@@ -68,14 +69,36 @@
     setTimeout(() => el.remove(), 4000);
   }
 
+  function feedback(message, warning = false) {
+    state.sampleStamp = 0;
+    if (state.page !== "today") { toast(message, warning); return; }
+    $("lastActionText").textContent = message;
+    $("lastAction").classList.toggle("warning", warning);
+    $("lastAction").hidden = false;
+  }
+
+  function checkFeedback(rows, services) {
+    const result = signPilotDashboard.checkSummary(rows);
+    if (rows.length === 1) {
+      const item = rows[0];
+      const hint = item.service_id === "workbuddy" ? signPilotDashboard.workBuddyFeedback(item, services) :
+        signPilotDashboard.nextStep(item) || (item.error_code === "AUTH_EXPIRED" ? "请在客户端重新登录" :
+          ERROR_TEXT[item.error_code] || item.message || result.text);
+      feedback(item.name && String(hint).startsWith(item.name) ? hint :
+        (item.name || "查询结果") + " · " + hint, !result.ok);
+    } else {
+      feedback("查询结果 · " + result.text, !result.ok);
+    }
+  }
+
   function icon(name, cls = "") {
     return '<svg aria-hidden="true" class="ico ' + cls + '"><use href="#i-' + name + '"/></svg>';
   }
 
   const fmt = (n) => Number(n).toLocaleString("zh-CN", { maximumFractionDigits: 8 });
   const signed = (n) => (n > 0 ? "+" : "") + fmt(n);
-  function amountLabel(n) {
-    const label = signPilotDashboard.amountLabel(n);
+  function amountLabel(n, pending = 0) {
+    const label = signPilotDashboard.rewardAmount(n, pending);
     if (Math.abs(n) < 10000) return esc(label);
     return '<span class="compact-amount" title="' + esc(signed(n)) + '" role="img" aria-label="' +
       esc(signed(n)) + '">' + esc(label) + '</span>';
@@ -172,6 +195,7 @@
     if (!d) return;
     $("demoFoot").hidden = $("demoNotice").hidden = !d.demo;
     $("aboutVer").textContent = "SignPilot v" + d.version;
+    if ($("settingsModal").open && d.updater) renderUpdate(d.updater);
     const pending = d.pending_approval;
     $("approvalNote").hidden = !pending;
     if (pending) {
@@ -186,6 +210,8 @@
       renderTrend(d.daily || [], d.stats);
     } else if (state.page === "records") {
       renderStats(d.stats);
+      $("stability").hidden = !!d.demo;
+      if ($("stability").open && !d.demo && Date.now() - state.sampleStamp >= 30000) loadStability();
       requestRecordPage(0);
       renderHeatmap(d.heatmap || []);
       renderBars($("dailyBars"), d.daily || []);
@@ -256,10 +282,12 @@
           s.last_run_at?.startsWith(d.date) && s.last_amount_estimated > 0) {
         return "活动标注 " + fmt(s.last_amount_estimated) + " 积分，未计入到账合计";
       }
-      return d.status === "ALREADY" ? "平台确认今天已领，不重复计入到账" : "未获取到实际到账数量";
+      return d.status === "ALREADY" ? "平台确认今天已领，不重复计入到账" : "已领取，积分数量待核对";
     }
-    const clientHint = s.desktop_only && signPilotDashboard.clientHint(d.error_code);
+    if (s.trust === "builtin" && d.error_code === "VERIFY_FAILED") return "请在客户端核对结果，今天不会再次提交";
+    const clientHint = signPilotDashboard.nextStep(d);
     if (clientHint) return clientHint;
+    if (s.trust === "builtin" && d.error_code === "SCHEMA_CHANGED") return "平台暂未返回明确状态，请在客户端核对";
     if (d.status === "MISSING") return "请先填入平台密钥";
     if (d.check_error === "AUTH_EXPIRED" || d.error_code === "AUTH_EXPIRED") {
       return s.runtime === "python" ? "请先在客户端登录" : "请更新登录信息";
@@ -319,7 +347,10 @@
     if (key && (missing || stage === "login")) primary = button("vault", missing ? "填入密钥" : "更新密钥");
     else if (canLogin && stage === "login") primary = button("login", "去登录", "btn-primary");
     else if (stage === "ready" && d.can_batch) primary = button("claim", "领取", "claim-one");
-    else if (workbuddy && !d.completed) primary = button("status", "静默查询");
+    else if (workbuddy && canLogin && d.error_code === "WB_CLOSED" && !d.completed) primary = button("login", "打开客户端");
+    else if (workbuddy && !d.completed && !["WB_BUSY", "WB_UNCERTAIN"].includes(d.error_code)) {
+      primary = button("status", stage === "unchecked" ? "查询" : "重新查询");
+    }
     else if (stage === "retry" && d.can_batch && !d.check_error) primary = button("claim", "重新领取");
     else if (d.can_check && stage !== "done" && (stage !== "waiting" || s.desktop_only)) {
       primary = button("status", stage === "unchecked" ? "查询" : "重新查询");
@@ -330,14 +361,14 @@
       tools.push(button("login", workbuddy && d.error_code === "WB_CLOSED" ? "打开客户端" : "去登录"));
     }
     if (s.enabled && d.can_check && !primary.includes('data-act="status"')) {
-      tools.push(button("status", workbuddy ? "静默查询" : "刷新状态"));
+      tools.push(button("status", "刷新状态"));
     }
     const canShow = workbuddy && s.enabled && !["WB_CLOSED", "WB_BLOCKED", "WB_BUSY"].includes(d.error_code);
     if (canShow) {
       tools.push(button("show-status", "查看加油站"));
     }
     if (key && !primary.includes('data-act="vault"')) tools.push(button("vault", "更新密钥"));
-    if (s.enabled && !missing && !d.can_batch && !s.desktop_only) advanced.push(button("rerun", "再次执行"));
+    if (s.enabled && !missing && !d.can_batch && !builtin) advanced.push(button("rerun", "再次执行"));
     if (!builtin) {
       if (s.runtime === "http") advanced.push(button("heal", "检测修复"));
       advanced.push(button("yaml", "查看 YAML"), button("delete", "删除平台", "btn-danger-ghost"));
@@ -348,7 +379,8 @@
     const checked = d.last_checked_at;
     const checkText = checked ? esc(checked.slice(checked.startsWith(d.date) ? 11 : 5, 16)) +
       (d.checked_at ? " 已查询" : " · 请刷新") : (d.can_check ? "未查询" : "不支持");
-    const lastStatus = signPilotDashboard.recordStatus({ status: s.last_status, verified: s.last_verified });
+    const lastStatus = signPilotDashboard.recordStatus({ status: s.last_status, verified: s.last_verified,
+      error_code: s.last_error_code });
     const last = s.last_run_at ? s.last_run_at.slice(5, 16) + " · " + (ST[lastStatus] || lastStatus) : "暂无记录";
     const fields = [["上次领取", esc(last)], ["剩余额度", esc(quotaValue(d.quota))], ["状态查询", checkText]];
     if (d.next_refresh) fields.push(["参考刷新", esc(refreshTime(d)) + " (UTC" + esc(d.utc_offset) + ")"]);
@@ -360,6 +392,7 @@
     else if (d.completed && d.status === "ALREADY") notes.push(d.checked_at ? d.checked_at.slice(11, 16) + " 平台确认" : "无需重复领取");
     else if (!s.enabled || d.completed || warning || stage === "station" || (s.desktop_only && stage === "unchecked")) notes.push(serviceHint(s));
     else if (d.quota) notes.push("剩余 " + quotaValue(d.quota));
+    else if (d.error_code && signPilotDashboard.nextStep(d)) notes.push(serviceHint(s));
     else if (d.next_refresh) notes.push(refreshTime(d));
     else if (stage === "waiting") notes.push(serviceHint(s));
     else if (d.checked_at) notes.push(d.checked_at.slice(11, 16) + " 已查询");
@@ -410,6 +443,9 @@
     } else if (board.complete) {
       note = board.note || total + " 个平台今天都已完成";
       action = "records"; label = "查看记录";
+    } else if (unchecked.length && unchecked.every(id => active.some(s => s.id === id && s.desktop_only &&
+        ["WB_CLOSED", "WB_STATION", "WB_HIDDEN", "WB_BACKGROUND"].includes(s.daily.error_code)))) {
+      note = [progress, board.note || "刷新状态不会打开客户端"].join(" · ");
     } else if (unchecked.length) {
       note = progress + " · 先查后领，自动跳过已领平台";
     } else if (retry.length && !claim.length) {
@@ -535,10 +571,12 @@
 
   function renderTrend(daily, stats) {
     const period = daily.slice(-state.days);
-    paint($("todayReal"), amountLabel(stats.today_real || 0));
+    const pending = period.reduce((sum, row) => sum + (row.pending_amount || 0), 0);
+    paint($("todayReal"), amountLabel(stats.today_real || 0, period.at(-1)?.pending_amount));
     $("periodLabel").textContent = "近 " + state.days + " 天合计";
-    paint($("periodReal"), amountLabel(period.reduce((sum, row) => sum + row.real, 0)));
-    $("trendHint").textContent = period.some((item) => item.real) ? "仅统计已核验到账" : "暂无已核验到账";
+    paint($("periodReal"), amountLabel(period.reduce((sum, row) => sum + row.real, 0), pending));
+    $("trendHint").textContent = pending ? pending + " 笔已领，数量待核对" :
+      period.some((item) => item.real) ? "仅统计已核验到账" : "暂无已核验到账";
     renderBars($("trendBars"), period);
   }
 
@@ -551,7 +589,7 @@
       const last = index === days.length - 1;
       const caption = last ? "今天" : weekly || index % 3 === 0 && index < days.length - 2
         ? '<span class="bar-month">' + esc(d.date.slice(5, 7)) + '/</span>' + esc(d.date.slice(8)) : "";
-      const label = d.date + " 到账 " + signed(d.real || 0);
+      const label = d.date + " 到账 " + signPilotDashboard.rewardAmount(d.real, d.pending_amount);
       return '<button class="bar-col" data-date="' + esc(d.date) + '" aria-label="' + esc(label) + '，查看记录">' +
         '<span class="bar-track"><span class="bar-fill' + (!height ? " zero" : "") + '" style="height:' + height + '%">' +
         '<span class="bar-number">' + (height && max < 10000 ? fmt(d.real) : "") + '</span></span></span>' +
@@ -563,7 +601,7 @@
   function renderHeatmap(cells) {
     const block = cells.map((c, i) => {
       const level = Math.min(3, Math.max(0, c.count));
-      const label = c.date + " · " + c.count + " 个平台 · 到账 " + signed(c.real || 0);
+      const label = c.date + " · " + c.count + " 个平台 · 到账 " + signPilotDashboard.rewardAmount(c.real, c.pending_amount);
       return '<button class="heat-cell lv' + level + '" data-date="' + esc(c.date) + '" tabindex="' +
         (i === cells.length - 1 ? 0 : -1) + '" aria-label="' + esc(label) + '，查看记录"><span class="chart-tip">' +
         esc(label) + '</span></button>';
@@ -572,14 +610,63 @@
     $("heatMeta").textContent = "近 14 周领取 " + cells.filter((c) => c.count > 0).length + " 天";
   }
 
+  async function loadStability() {
+    if (state.data?.demo) return;
+    const request = ++state.sampleRequest;
+    state.sampleStamp = Date.now();
+    const days = state.sampleDays;
+    const pct = signPilotDashboard.percent, latency = signPilotDashboard.latency;
+    const numbers = (title, m) => {
+      if (!m.attempts) {
+        return '<div class="sample-line"><strong>' + title + '</strong><span>暂无' + title + '记录' +
+          (m.skipped ? " · 跳过 " + m.skipped + " 次" : "") + '</span></div>';
+      }
+      const counts = "共 " + m.attempts + " 次 · 成功 " + m.success + " · 失败 " + m.failure +
+        (m.uncertain ? " · 未确认 " + m.uncertain : "") + (m.skipped ? " · 跳过 " + m.skipped : "");
+      const rate = "成功 " + pct(m.success_rate) + " · 失败 " + pct(m.failure_rate);
+      const time = m.timed ? "平均 " + latency(m.mean_ms) + " · P95 " + latency(m.p95_ms) : "暂无耗时";
+      return '<div class="sample-line"><strong>' + title + '</strong><span>' + esc(rate) +
+        '<small>' + esc(counts) + '</small></span><span>' + esc(time) + '</span></div>';
+    };
+    try {
+      const report = await api("/api/stability", {days});
+      if (request !== state.sampleRequest) return;
+      if (!report.ok) throw new Error();
+      $("sampleDays").textContent = "有记录 " + report.covered_days + "/" + days + " 天 · 连续 " +
+        report.consecutive_days + " 天 · 三个平台都有记录 " + report.all_platform_days + " 天";
+      const platforms = new Map(report.platforms.map(p => [p.id, p.name]));
+      paint($("sampleCalendar"), report.calendar.map((day) => {
+        const count = day.platforms.length;
+        const hint = esc(day.date + " · " + (count ? day.platforms.map(id => platforms.get(id)).join("、") : "没有记录"));
+        return '<span class="sample-day' + (count ? " filled" : "") + '" role="img" aria-label="' + hint +
+          '" title="' + hint + '">' + esc(day.date.slice(-2)) + '</span>';
+      }).join(""));
+      paint($("sampleMetrics"), report.platforms.map((p) =>
+        '<section class="sample-platform"><h3>' + esc(p.name) + '<small>有记录 ' + p.covered_days +
+        ' 天' + (p.claims.success ? ' · 已核对积分数 ' + p.with_amount + '/' + p.claims.success + ' 笔' : '') + '</small></h3>' +
+        numbers("查询", p.checks) + numbers("领取", p.claims) + '</section>'
+      ).join(""));
+    } catch (_) {
+      if (request !== state.sampleRequest) return;
+      $("sampleDays").textContent = "统计读取失败，请重新展开查看";
+      paint($("sampleCalendar"), "");
+      paint($("sampleMetrics"), "");
+    }
+  }
+
   function renderStats(rep) {
-    paint($("totalReal"), amountLabel(rep.total_real || 0));
-    paint($("monthReal"), amountLabel(rep.period_real || 0));
+    paint($("totalReal"), amountLabel(rep.total_real || 0, rep.total_pending_amount));
+    paint($("monthReal"), amountLabel(rep.period_real || 0, rep.period_pending_amount));
     $("streak").textContent = (rep.streak_days || 0) + " 天";
     $("rate").textContent = rep.success_rate != null ? rep.success_rate + "%" : "—";
-    const parts = ["累计估算 " + fmt(rep.total_estimated || 0) + "，与实际到账分开统计。"];
-    parts.push("按设置的换算比例，近 30 天到账约合 ¥" + fmt(rep.period_value_yuan || 0) + "。");
-    if (rep.payback_rate != null) parts.push("相当于月订阅成本的 " + rep.payback_rate + "%。");
+    const parts = [];
+    if (rep.total_pending_amount) parts.push("有 " + rep.total_pending_amount + " 笔已领，积分数量待核对，未计入合计。");
+    if (rep.total_estimated) parts.push("累计估算 " + fmt(rep.total_estimated) + "，与实际到账分开统计。");
+    if (rep.period_real) {
+      parts.push("按设置的换算比例，近 30 天到账约合 ¥" + fmt(rep.period_value_yuan) + "。");
+      if (rep.payback_rate != null) parts.push("相当于月订阅成本的 " + rep.payback_rate + "%。");
+    }
+    if (!parts.length) parts.push("有已核验的积分数量后，这里会显示到账合计。");
     $("valueMeta").textContent = parts.join("");
   }
 
@@ -629,7 +716,8 @@
     const html = displayed.map((row) => {
       const status = signPilotDashboard.recordStatus(row);
       const tone = ["FAILED", "UNVERIFIED"].includes(status) ? "err" : (OK_STATUS.includes(status) ? "ok" : "");
-      const amount = status === "CLAIMED" && row.amount_real ? amountLabel(row.amount_real) : "";
+      const builtin = ["workbuddy", "trae_cn", "qoder_cn"].includes(row.service_id);
+      const amount = status === "CLAIMED" && (row.amount_real || builtin) ? amountLabel(row.amount_real || 0, builtin ? 1 : 0) : "";
       const stamp = String(row.ts || "");
       const meta = [
         row.runner === "local" ? "本机运行" : row.runner === "cloud" ? "云端导入" : row.runner === "cloud-unverified" ? "云端导入，未验签" : row.runner,
@@ -642,7 +730,7 @@
         '<span class="record-name">' + esc(row.service_name || row.service_id) + '<time>' + esc(stamp) + '</time></span>' +
         '<span class="chip ' + tone + '">' + esc(ST[status] || status) + '</span>' +
         '<span class="record-amount">' + (amount || "—") + '</span>' + icon("down") + '</summary>' +
-        '<div class="record-detail"><p>' + esc(row.message || friendlyMsg({ ...row, status })) +
+      '<div class="record-detail"><p>' + esc(signPilotDashboard.nextStep(row) || row.message || friendlyMsg({ ...row, status })) +
         '</p><small>' + esc(meta) + '</small></div></details>';
     }).join("");
     paint(body, html);
@@ -1024,7 +1112,10 @@
     if (!res) return;
     if (res.ok === false && res.message) { toast(res.message, true); return; }
     const s = summarize(res);
-    toast(s.text, !s.ok);
+    const results = res.results || [];
+    const advice = results.length === 1 ? signPilotDashboard.nextStep(results[0]) : "";
+    const amount = results.reduce((sum, row) => sum + (row.verified && row.status === "CLAIMED" ? row.amount_real || 0 : 0), 0);
+    feedback([s.text, amount ? "已核验 +" + fmt(amount) : "", advice].filter(Boolean).join(" · "), !s.ok);
     const note = res.notification || {};
     if (note && note.error) toast("通知发送失败：" + note.error, true);
   }
@@ -1097,12 +1188,7 @@
     if (!fresh || fresh.active) throw new Error("状态已变化，请刷新后重试");
     const ids = signPilotDashboard.afterChecks(plan, fresh.services, results);
     if (!ids.length) {
-      const failed = results.filter((r) => r.status === "FAILED").length;
-      if (results.length === 1 && results[0].service_id === "workbuddy") {
-        toast(signPilotDashboard.workBuddyFeedback(results[0], fresh.services), !!failed);
-      } else if (failed) toast(failed + " 个平台查询失败，请查看平台提示", true);
-      else if (results.length && results.every((r) => r.status === "ALREADY")) toast("今天已领取，无需重复操作");
-      else toast("已更新平台状态，暂时没有可领取的积分");
+      checkFeedback(results, fresh.services);
     }
     return ids;
   }
@@ -1168,26 +1254,18 @@
   async function checkStatus(ids, showClient = false) {
     if (state.busy || !ids || !ids.length) return;
     state.checking = true;
-    let workBuddyResult;
+    let checked;
     setBusy(true, showClient ? "正在查看 WorkBuddy 加油站" :
       (ids.length === 1 && ids[0] === "workbuddy" ? "正在静默查询 WorkBuddy" : "查询中"));
     try {
       const res = await api("/api/status", showClient ? { ids, show_client: true } : { ids });
       if (!res.ok) { toast(res.message || "查询失败", true); return; }
-      const results = res.results || [];
-      const failed = results.filter((r) => r.status === "FAILED").length;
-      if (results.length === 1 && results[0].service_id === "workbuddy") {
-        workBuddyResult = results[0];
-        return;
-      }
-      toast("已查询 " + results.length + " 个平台" + (failed ? "，其中 " + failed + " 个失败" : "，未执行领取"), !!failed);
+      checked = res.results || [];
     } catch (e) {
       toast(e.message, true);
     } finally {
       const fresh = await refresh();
-      if (workBuddyResult) {
-        toast(signPilotDashboard.workBuddyFeedback(workBuddyResult, fresh?.services), workBuddyResult.status === "FAILED");
-      }
+      if (checked) checkFeedback(checked, fresh?.services);
       guardNewClaims();
       state.checking = false;
       setBusy(false);
@@ -1603,6 +1681,11 @@
     updateQuietHours();
     $("currentVersion").textContent = "SignPilot v" + d.version;
     $("updateInfo").hidden = $("releaseLink").hidden = true;
+    $("autoUpdateOptions").hidden = !d.updater;
+    $("setAutoUpdate").checked = cfg.auto_update === true;
+    $("btnPrepareUpdate").hidden = $("btnApplyUpdate").hidden = true;
+    state.manualUpdate = null;
+    renderUpdate(d.updater);
     $("setNotifyMode").value = cfg.notify_mode || "on_fail";
     $("setNotifyType").value = cfg.notify_type || "custom";
     $("setWebhook").value = "";
@@ -1634,6 +1717,7 @@
       notify_type: $("setNotifyType").value,
       allow_local_code: $("setAllowCode").checked,
       auto_exit: $("setAutoExit").checked,
+      auto_update: $("setAutoUpdate").checked,
       ai_base_url: $("setAiBaseUrl").value.trim(),
       ai_model: $("setAiModel").value.trim(),
       points_per_yuan: $("setPointsPerYuan").valueAsNumber,
@@ -1722,25 +1806,66 @@
     }
   }
 
+  function renderUpdate(current) {
+    const view = signPilotDashboard.updateView(current, state.data?.settings?.auto_update);
+    const info = $("updateInfo");
+    const signature = {personal: "本机自签", publisher: "发布者签名", invalid: "签名不可用", checking: "检查签名中"};
+    $("currentVersion").textContent = "SignPilot v" + state.data.version +
+      (Object.hasOwn(signature, current?.signature) ? " · " + signature[current.signature] : "");
+    $("lastInstall").hidden = !view.previous;
+    $("lastInstall").textContent = view.previous;
+    $("autoUpdateOptions").hidden = !view.available;
+    if (view.busy || view.restart) state.manualUpdate = null;
+    const manual = state.manualUpdate;
+    const message = manual?.text || view.message || (current?.signature === "invalid" ?
+      "此版本仅支持手动更新，请从发布页获取签名版。" : "");
+    info.hidden = !message;
+    info.textContent = message;
+    $("btnCheckUpdates").disabled = !!manual?.busy || view.busy || view.restart;
+    $("btnPrepareUpdate").hidden = !(manual?.available && view.available && !view.busy && !view.restart);
+    $("btnApplyUpdate").hidden = !view.restart;
+    $("btnApplyUpdate").disabled = !!(state.data?.active || state.data?.pending_approval || state.busy);
+    $("releaseLink").hidden = manual ? !manual.link : current?.phase !== "error" && current?.signature !== "invalid";
+  }
+
+  async function runUpdateAction(action) {
+    const restart = action === "restart";
+    if (restart && (JSON.stringify(formValues()) !== JSON.stringify(state.initialSettings) ||
+        $("setWebhook").value || $("setAiKey").value || $("setSchedTimes").value !== state.savedSlots)) {
+      toast("请先保存或取消本次设置，再安装更新", true);
+      return;
+    }
+    const button = restart ? $("btnApplyUpdate") : $("btnPrepareUpdate");
+    if (button.disabled || button.hidden) return;
+    button.disabled = true;
+    try {
+      const r = await api("/api/updates/" + action, {});
+      if (!r.ok) throw new Error(r.message || "更新未完成");
+      state.manualUpdate = null;
+      state.data.updater = r;
+      renderUpdate(r);
+      if (!restart) refresh();
+    } catch (e) {
+      toast(e.message || "更新未完成", true);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   async function checkUpdates() {
     const button = $("btnCheckUpdates");
     if (button.disabled) return;
-    button.disabled = true;
-    const info = $("updateInfo");
-    info.hidden = false;
-    info.textContent = "正在检查 GitHub 发布页…";
-    $("releaseLink").hidden = true;
+    state.manualUpdate = {busy:true, text:"正在检查 GitHub 发布页…"};
+    renderUpdate(state.data?.updater);
     try {
       const r = await api("/api/updates/check", {});
-      info.textContent = !r.ok ? r.message : r.available
-        ? "发现 v" + r.latest + "。请从系统托盘退出旧版后再替换文件。"
-        : "已是最新版本。";
-      $("releaseLink").hidden = r.ok && !r.available;
+      state.manualUpdate = {text: !r.ok ? r.message : r.available ? "发现新版本 v" + r.latest :
+        r.latest === r.current ? "已是最新版本。" : "没有更高版本可用。",
+        available: r.ok && r.available, link: !r.ok || r.available};
     } catch (_) {
-      info.textContent = "检查失败，请稍后重试。";
-      $("releaseLink").hidden = false;
+      state.manualUpdate = {text:"检查失败，请稍后重试。", link:true};
     } finally {
-      button.disabled = false;
+      renderUpdate(state.data?.updater);
     }
   }
 
@@ -1789,6 +1914,15 @@
     state.days = Number(btn.dataset.days);
     $("range").querySelectorAll("button").forEach((item) => item.setAttribute("aria-pressed", String(btn === item)));
     if (state.data) renderTrend(state.data.daily || [], state.data.stats);
+  };
+  $("dismissResult").onclick = () => { $("lastAction").hidden = true; };
+  $("stability").ontoggle = () => { if ($("stability").open) loadStability(); };
+  $("sampleRange").onclick = (event) => {
+    const btn = event.target.closest("[data-window]");
+    if (!btn) return;
+    state.sampleDays = Number(btn.dataset.window);
+    $("sampleRange").querySelectorAll("button").forEach((item) => item.setAttribute("aria-pressed", String(btn === item)));
+    loadStability();
   };
   $("btnTheme").onclick = switchTheme;
   $("reconnect").onclick = refresh;
@@ -1865,6 +1999,8 @@
   $("settingsModalCancel").onclick = closeSettings;
   $("btnSaveSettings").onclick = saveSettings;
   $("btnCheckUpdates").onclick = checkUpdates;
+  $("btnPrepareUpdate").onclick = () => runUpdateAction("prepare");
+  $("btnApplyUpdate").onclick = () => runUpdateAction("restart");
   $("btnCloudPrepare").onclick = cloudPrepare;
   $("btnExport").onclick = exportBundle;
   $("modalClose").onclick = closeModal;
@@ -1913,6 +2049,11 @@
     // Keep the native prompt's status current. renderAll never rebuilds the
     // confirmation form, so a partial code and the input focus survive a poll.
     const field = $("approvalCode");
-    if (!document.querySelector("dialog[open]") || (state.data?.desktop && field && !field.disabled)) refresh();
+    // Keep the settings form intact while the local updater changes phase.
+    // This requests only local state and never starts another update check.
+    if (!document.querySelector("dialog[open]") || signPilotDashboard.pollDialog({
+      settingsOpen: $("settingsModal").open, updater: state.data?.updater, saving: $("btnSaveSettings").disabled,
+      desktop: state.data?.desktop, pendingCode: field && !field.disabled,
+    })) refresh();
   }, 3000);
 })();

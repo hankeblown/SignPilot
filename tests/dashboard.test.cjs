@@ -2,6 +2,78 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const dashboard = require('../signpilot/web/dashboard.js');
 
+test('missing amounts are distinguishable from zero points', () => {
+  assert.equal(dashboard.rewardAmount(0, 1), '待核对');
+  assert.equal(dashboard.rewardAmount(0, 0), '0');
+  assert.equal(dashboard.rewardAmount(30, 1), '+30');
+  assert.equal(dashboard.recordStatus({status:'FAILED',error_code:'VERIFY_FAILED'}),'UNVERIFIED');
+  assert.equal(dashboard.claimSummary([{status:'FAILED',error_code:'VERIFY_FAILED'}]).text, '结果未知 1 个');
+});
+
+test('the settings dialog keeps receiving local update progress', () => {
+  assert.equal(dashboard.pollDialog({settingsOpen:true,updater:{phase:'downloading'}}),true);
+  assert.equal(dashboard.pollDialog({settingsOpen:true,updater:{phase:'ready'},saving:true}),false);
+  assert.equal(dashboard.pollDialog({settingsOpen:true,updater:null}),false);
+  assert.equal(dashboard.pollDialog({pendingCode:true,desktop:true}),true);
+  assert.equal(dashboard.pollDialog({pendingCode:true,desktop:false}),false);
+  assert.equal(dashboard.pollDialog({}),false);
+});
+
+test('a skipped client does not replace the overall headline', () => {
+  const skipped = {id:'workbuddy',name:'WorkBuddy',enabled:true,desktop_only:true,
+    daily:{stage:'waiting',error_code:'WB_CLOSED',status:'UNAVAILABLE',can_check:true}};
+  const done = {id:'trae_cn',enabled:true,daily:{completed:true,stage:'done',status:'CLAIMED'}};
+  const board = dashboard([skipped,done],0);
+  assert.equal(board.title, '暂无可领取的积分');
+  assert.match(board.note, /跳过/);
+  assert.match(dashboard([skipped],0).title,/WorkBuddy/);
+});
+
+test('installer messages do not suggest a restart until signature verification has finished', () => {
+  const prior = dashboard.updateView({phase:'idle',signature:'personal',previous:'rolled-back'});
+  assert.match(prior.previous, /恢复原版本/);
+  assert.equal(prior.available, true);
+  assert.equal(dashboard.updateView({phase:'ready',signature:'invalid'}).restart,false);
+  assert.equal(dashboard.updateView({phase:'idle',signature:'checking'}).available,false);
+  assert.match(dashboard.updateView({phase:'downloading',progress:46}).message, /46%/);
+  for (const phase of ['idle','error','checking','downloading','verifying','current']) {
+    assert.equal(dashboard.updateView({phase}).restart, false);
+  }
+  assert.equal(dashboard.updateView({phase:'ready', latest:'2.7.1'}).restart, true);
+  assert.match(dashboard.updateView({phase:'ready'}, true).message, /退出/);
+  assert.match(dashboard.updateView({phase:'ready'}, false).message, /重启/);
+  assert.equal(dashboard.updateView({phase:'error',message:'验证失败'}).message,'验证失败');
+});
+
+test('check feedback separates cached, eligible, skipped, failed and unconfirmed', () => {
+  const info = dashboard.checkSummary([
+    {status:'ALREADY',extra:{cached:true}}, {status:'READY'}, {status:'UNAVAILABLE',error_code:'WB_CLOSED'},
+    {status:'FAILED',error_code:'AUTH_EXPIRED'}, {status:'UNVERIFIED',error_code:'WB_TIMEOUT'},
+    {status:'UNAVAILABLE',error_code:'QD_SOLD_OUT'}
+  ]);
+  assert.equal(info.ok, false);
+  for (const label of ['可领取 1', '已领 1', '跳过 1', '需登录 1', '未确认 1', '暂不可领 1']) assert.ok(info.text.includes(label), label);
+  assert.match(dashboard.checkSummary([{status:'FAILED',error_code:'NETWORK'}]).text, /查询失败/);
+  assert.doesNotMatch(info.text, /领取成功/);
+});
+
+test('a confirmed claim with no reported points is explicit and duplicate claims cannot be retried', () => {
+  assert.match(dashboard.nextStep({status:'CLAIMED',verified:true,amount_real:0}), /数量|金额/);
+  assert.match(dashboard.nextStep({error_code:'CLAIM_UNCERTAIN'}), /核对/);
+  assert.match(dashboard.nextStep({error_code:'QD_SOLD_OUT'}), /名额/);
+  assert.match(dashboard.nextStep({error_code:'QD_NO_OFFER'}), /活动/);
+  assert.equal(dashboard.nextStep({error_code:'constructor'}), '');
+  assert.equal(dashboard.nextStep({status:'CLAIMED',verified:false}), '');
+});
+
+test('no sample is not a zero rate and low duration estimates retain units', () => {
+  assert.equal(dashboard.percent(null), '—');
+  assert.equal(dashboard.percent(0), '0%');
+  assert.equal(dashboard.latency(null), '—');
+  assert.equal(dashboard.latency(430), '430 毫秒');
+  assert.equal(dashboard.latency(1410), '1.41 秒');
+});
+
 test('approval controls wait for the native window and disable stale codes', () => {
   const view = dashboard.approvalView;
   assert.equal(view(true, false, 30).canSubmit, true);
